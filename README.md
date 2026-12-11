@@ -26,8 +26,8 @@ Foram comparados os modelos Poisson, Quasi-Poisson, Binomial, Binomial Negativa 
 ├── data/
 │   └── BASE2022_1.xlsx        # Base municipal construída a partir do Censo 2022
 └── artigo/
-    ├── artigo.tex             # Artigo em LaTeX (IEEEtran)
-    ├── artigo.pdf             # Artigo compilado
+    ├── artigo.tex             # Artigo em LaTeX
+    ├── artigo.pdf             # Artigo compilado em pdf
     └── figs/                  # Figuras usadas no artigo
 ```
 
