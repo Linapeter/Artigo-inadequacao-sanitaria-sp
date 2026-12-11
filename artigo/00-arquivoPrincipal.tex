@@ -1,0 +1,814 @@
+\documentclass[journal,onecolumn,10pt]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+\usepackage{amsmath,amssymb}
+\usepackage{icomma}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{array}
+\usepackage{url}
+\usepackage{float}
+\usepackage[utf8]{inputenc}
+\usepackage{booktabs}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figs/}}
+\renewcommand{\tablename}{TABELA}
+\renewcommand{\figurename}{Fig.}
+
+\newcommand{\pp}{p.p.}
+
+\markboth{SME0823 - Modelos de Regressão e Aprendizado Supervisionado II, 2026/2}%
+{SME0823 - Modelos de Regressão e Aprendizado Supervisionado II, 2026/2}
+
+\begin{document}
+
+\title{Precariedade Sanitária nos municípios urbanos do\\ Estado de São Paulo}
+
+\author{Lina Sun Young Park, Prof. Vicente Garibay Cancho
+\thanks{L. S. Y. Park \& V. G. Cancho com o Instituto de Ciências Matemáticas e de Computação (ICMC), Universidade de São Paulo, São Carlos, SP, Brasil.}}
+
+\maketitle
+
+\begin{abstract}
+Este estudo investigou fatores associados à inadequação do esgotamento sanitário em 347 municípios classificados como urbanos do Estado de São Paulo, utilizando dados do Censo Demográfico de 2022. Foram consideradas como variáveis explicativas as proporções de domicílios com abastecimento de água inadequado, destino do lixo inadequado, localizados em vias sem pavimentação e em vias sem calçada, além do rendimento mediano domiciliar e do número médio de moradores por domicílio. Foram comparados modelos de Poisson, Quasi-Poisson, Binomial, Binomial Negativa e Beta-Binomial, incluindo especificações aditiva e quadrática. A comparação considerou critérios de informação, diagnósticos residuais, análise de sensibilidade e validação cruzada com cinco grupos. A especificação Beta-Binomial quadrática com seis covariáveis apresentou os resultados mais favoráveis entre os modelos que respeitam o limite natural da resposta, com AIC de 5.098,03 e erro absoluto médio das proporções de 3,05 pontos percentuais na validação cruzada, frente a 3,70 do modelo com três covariáveis. Observou-se associação positiva da inadequação do esgotamento com o destino inadequado do lixo e com a ausência de calçada, associação negativa com o rendimento mediano e uma relação não linear com o abastecimento de água inadequado. O número médio de moradores por domicílio não apresentou associação significativa. Entretanto, os diagnósticos e as previsões individuais revelaram limitações na representação de determinados municípios. Os mapas evidenciaram heterogeneidade territorial nos indicadores observados e nos erros preditivos. Conclui-se que a modelagem Beta-Binomial constitui uma alternativa relevante para analisar a precariedade sanitária municipal, desde que suas limitações sejam consideradas.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Saneamento básico; Esgotamento sanitário; Infraestrutura urbana; Regressão Beta-Binomial; Validação cruzada; Desigualdades territoriais.
+\end{IEEEkeywords}
+
+% =====================================================================
+\section{Introdução}
+
+\subsection{Contextualização}
+
+O déficit habitacional no Brasil constitui um problema estrutural e persistente, diretamente relacionado às desigualdades socioespaciais e às formas históricas de produção do espaço urbano \cite{fjp2021,maricato2001}. Segundo estimativas da Fundação João Pinheiro \cite{fjp2021}, o país apresenta um déficit de quase 6 milhões de moradias, ao mesmo tempo em que uma parcela significativa do estoque habitacional existente encontra-se em condições inadequadas.
+
+A dinâmica de formação desse déficit está associada ao processo de urbanização brasileiro, marcado por intensas transformações econômicas e sociais ao longo do século XX. A expansão urbana acelerada, combinada à concentração de renda e à exclusão de parcelas da população do mercado formal de habitação, contribuiu para a consolidação de padrões desiguais e segregados de ocupação do território \cite{arantes2000,rolnik2015,marques2010}.
+
+O acesso a condições adequadas de moradia e saneamento básico é uma dimensão central da qualidade de vida e manifesta as desigualdades socioespaciais no contexto urbano \cite{turolla2002}. As condições de abastecimento de água, esgotamento sanitário e manejo de resíduos sólidos influenciam diretamente a exposição dos moradores a riscos ambientais e sanitários \cite{barcellos2009}. A ausência ou precariedade desses serviços pode favorecer a contaminação do solo e dos corpos d'água, a proliferação de vetores e a persistência de quadros históricos de vulnerabilidade social.
+
+No Brasil, o acesso ao saneamento é marcado por profundas assimetrias entre regiões, áreas urbanas e rurais, municípios e grupos sociais. Estudos apontam que a desigualdade de renda, a localização territorial e os padrões de urbanização estão fortemente associados às disparidades no acesso aos serviços de infraestrutura básica \cite{heller1997,nahas2019}. Em estudo sobre a Região Metropolitana de Belo Horizonte, Nahas et al. \cite{nahas2019} mostraram que a renda domiciliar e a situação de localização (urbana ou rural) foram fatores determinantes para explicar as diferenças no acesso adequado à água e ao esgotamento sanitário.
+
+A desigualdade no saneamento também se manifesta na escala intraurbana. Mesmo em regiões metropolitanas com maior concentração de infraestrutura, coexistem áreas plenamente atendidas por serviços públicos e periferias com soluções precárias ou inexistentes \cite{kowarick1979,britto2020}. A distribuição espacial da precariedade do esgotamento acompanha processos históricos de segregação e insuficiências na provisão de políticas públicas universalizantes \cite{britto2020,paz2021}.
+
+Além das desigualdades de acesso, a precariedade do saneamento tem implicações para a saúde coletiva. Massa e Chiavegatto Filho \cite{massa2020} encontraram associação entre as condições contextuais de saneamento nas capitais brasileiras e a autoavaliação de saúde: residentes em municípios com maior cobertura de rede de esgoto apresentaram menor probabilidade de relatar saúde ruim.
+
+Nesse contexto, analisar conjuntamente a precariedade do esgotamento sanitário, o abastecimento de água, a coleta de lixo e o perfil de rendimento permite examinar a concentração territorial de vulnerabilidades domiciliares. A maior proporção de domicílios abastecidos por formas alternativas indica menor inserção na infraestrutura pública de distribuição \cite{heller1997}, e a proporção de domicílios sem coleta direta de lixo serve como indicador de precariedade no manejo de resíduos sólidos.
+
+As características do entorno dos domicílios acrescentam uma dimensão urbanística a essa análise. A ausência de pavimentação e de calçada nas vias indica áreas de urbanização incompleta, em que a infraestrutura viária costuma acompanhar, ou anteceder, a implantação de redes de drenagem e de coleta de esgoto. Já o número médio de moradores por domicílio é um indicador de adensamento domiciliar, frequentemente associado a condições de moradia mais precárias.
+
+O Estado de São Paulo concentra a maior parcela da população, da atividade econômica e da infraestrutura do país, mas seu território é marcado por intensos contrastes internos quanto à distribuição de renda e ao acesso a serviços públicos essenciais \cite{marques2010}. Investigar os fatores associados à inadequação do esgotamento em escala municipal permite mapear como diferentes dimensões da vulnerabilidade se articulam no território paulista.
+
+O Censo Demográfico de 2022, realizado pelo IBGE, contém informações sobre os domicílios particulares permanentes, incluindo forma de abastecimento de água, tipo de esgotamento sanitário, destino do lixo, rendimento domiciliar e características do entorno \cite{ibge2022}. Essas informações permitem construir indicadores municipais de infraestrutura e vulnerabilidade econômica restritos a essa categoria de domicílios.
+
+Para modelar a relação entre a precariedade sanitária e os fatores socioeconômicos e infraestruturais nos municípios paulistas, adota-se a classe dos Modelos Lineares Generalizados (MLG), propostos por Nelder e Wedderburn \cite{nelder1972} e formalizados por McCullagh e Nelder \cite{mccullagh1989}, bem como extensões capazes de acomodar superdispersão \cite{cameron2013,dobson2018}.
+
+Assim, a pergunta central do estudo é: \emph{em que medida as proporções de domicílios particulares permanentes com abastecimento de água inadequado, com destino de lixo inadequado, em vias sem pavimentação e em vias sem calçada, o rendimento nominal mediano e o número médio de moradores por domicílio estão associados à contagem de domicílios com esgotamento sanitário inadequado nos municípios urbanos do Estado de São Paulo?}
+
+\subsection{Variáveis e especificação do modelo}
+
+Para a definição das condições adequadas e inadequadas de saneamento básico, adotou-se como referência a classificação apresentada por Xavier et al. \cite{xavier2026}. A Tabela~\ref{tab:classificacao} apresenta as variáveis do Censo 2022 utilizadas em cada categoria.
+
+\begin{table}[H]
+\centering
+\caption{Classificação das variáveis do Censo 2022.}
+\label{tab:classificacao}
+\begin{tabular}{lll}
+\toprule
+Dimensão & Adequado & Inadequado \\
+\midrule
+Abastecimento de água & V00111, V00112, V00113, V00114 & V00115, V00116, V00117, V00118 \\
+Esgotamento & V00309, V00310, V00311 & V00312, V00313, V00314, V00315, V00238 \\
+Destino do lixo & V00397, V00398 & V00399, V00400, V00401, V00402 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Seja $i$ o município analisado. A variável resposta é a soma das formas inadequadas de destinação do esgoto:
+\begin{equation*}
+Y_i = \text{Fossa rudimentar ou buraco}_i + \text{Vala}_i + \text{Rio, lago, córrego ou mar}_i + \text{Outra forma}_i + \text{Inexistente}_i,
+\end{equation*}
+em que ``Inexistente'' corresponde aos domicílios sem banheiro nem sanitário. Foram consideradas adequadas as formas: rede geral ou pluvial, fossa séptica ligada à rede e fossa séptica ou fossa filtro não ligada à rede. O total de domicílios particulares permanentes do município é denotado por $DPP_i$.
+
+As covariáveis foram construídas da seguinte forma:
+\begin{itemize}
+\item $X_{1i}$ (\emph{Água}): proporção de DPP com abastecimento inadequado (carro-pipa, água de chuva, rios, açudes ou córregos e outra forma). Foram consideradas adequadas a rede geral, o poço profundo ou artesiano, o poço raso, freático ou cacimba e a fonte, nascente ou mina;
+\item $X_{2i}$ (\emph{Lixo}): proporção de DPP com lixo queimado ou enterrado na propriedade, jogado em terreno baldio, encosta ou área pública, ou com outro destino. Foram considerados adequados a coleta no domicílio e o depósito em caçamba de serviço de limpeza;
+\item $X_{3i}$ (\emph{Renda}): mediana do rendimento nominal mensal domiciliar do município, expressa em salários mínimos (R\$~1.212,00 em 2022);
+\item $X_{4i}$ (\emph{SemPav}): proporção de DPP localizados em vias sem pavimentação;
+\item $X_{5i}$ (\emph{SemCalç}): proporção de DPP localizados em vias sem calçada;
+\item $X_{6i}$ (\emph{Densidade}): número médio de moradores por DPP.
+\end{itemize}
+
+A variável $X_{6i}$ é uma medida de adensamento domiciliar (moradores por domicílio), e não de densidade demográfica por área. A Tabela~\ref{tab:operacional} resume a definição operacional das variáveis.
+
+\begin{table}[H]
+\centering
+\caption{Definição operacional das variáveis do modelo (restritas a DPP).}
+\label{tab:operacional}
+\begin{tabular}{llp{9cm}}
+\toprule
+Variável & Tipo & Construção \\
+\midrule
+Esgotamento inadequado ($Y_i$) & Contagem & DPP com esgotamento inadequado \\
+Total de domicílios ($DPP_i$) & Contagem & Total de DPP no município (exposição) \\
+Água ($X_{1i}$) & Proporção & Abastecimento de água inadequado / $DPP_i$ \\
+Lixo ($X_{2i}$) & Proporção & DPP sem coleta direta ou por caçamba / $DPP_i$ \\
+Renda ($X_{3i}$) & Contínua & Mediana do rendimento nominal mensal domiciliar / SM \\
+SemPav ($X_{4i}$) & Proporção & DPP em via sem pavimentação / $DPP_i$ \\
+SemCalç ($X_{5i}$) & Proporção & DPP em via sem calçada / $DPP_i$ \\
+Densidade ($X_{6i}$) & Contínua & Moradores em DPP / $DPP_i$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+% =====================================================================
+\section{Análise exploratória dos dados}
+
+Dos 645 municípios de São Paulo, foram selecionados os classificados como urbanos pela Tipologia Rural-Urbana do IBGE, pois o foco da pesquisa são as cidades urbanas. Em municípios rurais, a fossa rudimentar, aqui classificada como inadequada, é uma solução comum. A base analítica contém, portanto, 347 municípios.
+
+\subsection{Análise exploratória de $Y$}
+
+Considerando o total dos municípios analisados, 4,37\% dos DPP apresentam esgotamento inadequado. A contagem $Y_i$ tem forte assimetria à direita (Fig.~\ref{fig:resposta}): a média (1.928,49 DPP) é cerca de 4,7 vezes a mediana (410 DPP), e a variância amostral ($8{,}33\times10^{7}$) é muito superior à média. Esse comportamento indica superdispersão em relação ao modelo de Poisson.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{images/fig2.png}
+\caption{Distribuição da contagem de DPP com esgotamento sanitário inadequado.}
+\label{fig:resposta}
+\end{figure}
+
+O município de São Paulo apresenta a maior contagem (161.383 DPP), seguido de Guarulhos (20.822), Itaquaquecetuba (20.506) e Campinas (15.594). As contagens absolutas, porém, refletem o porte de cada município: São Paulo possuía 4.307.309 DPP em 2022, o que corresponde a uma proporção de aproximadamente 3,75\%.
+
+Por isso, a análise exploratória utiliza também a proporção $\text{EsgotoProp}_i = Y_i / DPP_i$, que permite comparar municípios de tamanhos diferentes. Redenção da Serra apresenta a maior proporção (49,82\%), seguida por Alambari (32,82\%), Jarinu (29,79\%) e Jambeiro (29,18\%), conforme a Fig.~\ref{fig:top15}. São Paulo não aparece entre os 15 primeiros.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.6\textwidth]{images/fig1.png}
+\caption{Municípios com maiores proporções de esgotamento inadequado.}
+\label{fig:top15}
+\end{figure}
+
+A Tabela~\ref{tab:descritivas} apresenta as estatísticas descritivas. DPP e contagem de esgoto inadequado têm médias muito superiores às medianas e elevada assimetria. A proporção de esgotamento inadequado varia de 0 a 49,82\%, com média de 5,73\% e mediana de 3,74\%.
+
+\begin{table}[H]
+\centering
+\caption{Estatísticas descritivas das variáveis utilizadas no estudo.}
+\label{tab:descritivas}
+\small
+\begin{tabular}{lrrrrrr}
+\toprule
+Variável & Média & Mediana & Desvio-padrão & Mínimo & Máximo & Assimetria \\
+\midrule
+DPP & 44.145,6 & 12.692 & 236.188,8 & 539 & 4.307.309 & 17,06 \\
+Esgoto inadequado & 1.928,49 & 410 & 9.124,41 & 0 & 161.383 & 15,61 \\
+EsgotoProp & 0,0573 & 0,0374 & 0,0639 & 0 & 0,4982 & 2,52 \\
+Água & 0,0026 & 0,0003 & 0,0066 & 0 & 0,0597 & 5,42 \\
+Lixo & 0,0226 & 0,0149 & 0,0257 & 0 & 0,1771 & 2,28 \\
+Renda (SM) & 1,659 & 1,650 & 0,281 & 1,000 & 3,300 & 1,15 \\
+SemPav & 0,0335 & 0,0128 & 0,0582 & 0 & 0,5405 & 4,34 \\
+SemCalç & 0,0527 & 0,0267 & 0,0716 & 0 & 0,4502 & 2,86 \\
+Densidade & 2,769 & 2,767 & 0,122 & 2,499 & 3,373 & 0,41 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Relação entre o tamanho do município e o esgotamento inadequado}
+
+A Fig.~\ref{fig:dpp} mostra a relação entre o número de DPP e o esgotamento inadequado. Na escala original, São Paulo aparece isolado pela sua dimensão. Em proporção, esse efeito desaparece: municípios pequenos podem ter proporções elevadas (Redenção da Serra, com quase 50\%), e municípios grandes podem ter proporções baixas (São Paulo, abaixo de 5\%).
+
+Na escala log-log, a relação positiva entre DPP e contagem de esgotamento inadequado fica evidente. O tamanho municipal constitui, portanto, uma medida de exposição a ser incorporada no modelo.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{images/fig3.png}
+\caption{DPP versus esgotamento inadequado: (a) contagem, (b) proporção e (c) contagem em escala log-log.}
+\label{fig:dpp}
+\end{figure}
+
+\subsection{Distribuição das covariáveis}
+
+As Figs.~\ref{fig:hist} e \ref{fig:box} apresentam as distribuições das seis covariáveis. Água, lixo, ausência de pavimentação e ausência de calçada têm forte assimetria à direita: a maioria dos municípios tem proporções baixas, e poucos municípios com valores elevados puxam a média para cima.
+
+Na ausência de pavimentação, a mediana é de 1,28\%, mas o máximo chega a 54,05\% (Bertioga). Na ausência de calçada, a mediana é de 2,67\% e o máximo, 45,02\%. O rendimento mediano concentra-se entre 1,4 e 1,8 SM, com assimetria fraca. A densidade domiciliar varia pouco, entre 2,50 e 3,37 moradores por domicílio, com distribuição aproximadamente simétrica.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\textwidth]{images/fig4.png}
+\caption{Histogramas das covariáveis.}
+\label{fig:hist}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\textwidth]{images/fig5.png}
+\caption{Boxplots das covariáveis.}
+\label{fig:box}
+\end{figure}
+
+Os boxplots evidenciam observações extremas em todas as proporções.
+
+\subsection{Relação entre esgotamento inadequado e as covariáveis}
+
+A Fig.~\ref{fig:disp} apresenta os diagramas de dispersão entre a proporção de esgotamento inadequado e cada covariável, com uma curva suavizada descritiva.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.7\textwidth]{images/fig6.png}
+\caption{Proporção de esgotamento inadequado versus covariáveis, com suavização LOESS descritiva.}
+\label{fig:disp}
+\end{figure}
+
+\begin{itemize}
+\item \textbf{Água:} grande concentração de municípios perto de zero, com proporções muito diferentes de esgotamento inadequado. A associação é positiva, mas não parece linear.
+\item \textbf{Lixo:} concentração perto de zero nas duas variáveis, com municípios que têm destino de lixo inadequado relativamente alto sem proporção alta de esgoto inadequado, e vice-versa.
+\item \textbf{Renda:} associação negativa. Entre os municípios de maior rendimento mediano, predominam pequenas proporções de esgotamento inadequado.
+\item \textbf{SemPav e SemCalç:} associação positiva mais nítida que a das covariáveis anteriores. Municípios com maior parcela de domicílios em vias sem pavimentação ou sem calçada tendem a ter mais esgotamento inadequado, embora com grande dispersão.
+\item \textbf{Densidade:} associação positiva fraca.
+\end{itemize}
+
+\subsection{Análise de correlação}
+
+Foram calculadas as matrizes de correlação de Pearson e de Spearman (Fig.~\ref{fig:cor}). Pelas assimetrias observadas e pela possibilidade de relações monotônicas não lineares, a correlação de Spearman foi considerada a mais útil para a interpretação exploratória.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{images/fig7.png}
+\caption{Matrizes de correlação de (a) Pearson e (b) Spearman.}
+\label{fig:cor}
+\end{figure}
+
+\begin{itemize}
+\item As maiores correlações com a proporção de esgotamento inadequado foram observadas para ausência de calçada ($\rho = 0{,}49$) e ausência de pavimentação ($\rho = 0{,}46$), acima das três covariáveis originais: rendimento ($\rho = -0{,}37$), água ($\rho = 0{,}32$) e lixo ($\rho = 0{,}28$).
+\item A densidade domiciliar apresentou correlação positiva fraca ($\rho = 0{,}16$).
+\item Entre as covariáveis, destaca-se a correlação entre ausência de pavimentação e ausência de calçada ($\rho = 0{,}83$). As duas também se correlacionam com a água inadequada ($\rho = 0{,}54$ e $0{,}59$).
+\item Permanece a correlação negativa entre lixo e rendimento ($\rho = -0{,}58$) e entre água e lixo ($\rho = -0{,}41$).
+\end{itemize}
+
+Para avaliar a multicolinearidade, foram calculados os fatores de inflação da variância (VIF) em uma regressão linear auxiliar. Os valores variaram de 1,16 (densidade) a 3,71 (ausência de calçada), com 3,15 para a ausência de pavimentação, todos abaixo do valor de referência usual de 5. Não há indício de multicolinearidade grave, mas os coeficientes de SemPav e SemCalç devem ser interpretados conjuntamente.
+
+% =====================================================================
+\section{Materiais e Métodos}
+
+\subsection{Fundamentação teórica}
+
+Os MLG estendem os modelos lineares clássicos para variáveis resposta cuja distribuição não é Normal, como contagens, proporções e variáveis binárias. Um MLG é caracterizado por três componentes: o componente aleatório, que especifica a distribuição da resposta; o componente sistemático, dado pelo preditor linear
+\begin{equation}
+\eta_i = \beta_0 + \beta_1 X_{1i} + \cdots + \beta_p X_{pi};
+\end{equation}
+e a função de ligação $g(\cdot)$, que relaciona $\mu_i = E(Y_i)$ ao preditor linear por $g(\mu_i) = \eta_i$ \cite{mccullagh1989,paula2013}.
+
+Neste estudo, a resposta é a contagem de DPP com esgotamento inadequado, limitada pelo total de domicílios: $0 \le Y_i \le DPP_i$.
+
+\subsection{Função de ligação logarítmica e termo de exposição}
+
+Para os modelos de contagem, adotou-se a ligação logarítmica, $g(\mu_i) = \log(\mu_i)$, que garante $\mu_i = \exp(\eta_i) > 0$. Como os municípios têm números muito diferentes de DPP, o total de domicílios foi tratado como medida de exposição e incorporado como \emph{offset}:
+\begin{equation}
+\log(\mu_i) = \log(DPP_i) + \beta_0 + \beta_1 X_{1i} + \cdots + \beta_p X_{pi},
+\end{equation}
+o que equivale a modelar a taxa $\log(\mu_i / DPP_i)$. O \emph{offset} tem coeficiente fixado em 1, de modo que a contagem é mantida como resposta e o porte do município entra como exposição.
+
+\subsection{Formulação geral do modelo}
+
+Inicialmente, foram ajustados modelos de Poisson, Quasi-Poisson e Binomial Negativa com o componente sistemático aditivo
+\begin{equation}
+\log(\mu_i) = \log(DPP_i) + \beta_0 + \beta_1 \text{Água}_i + \beta_2 \text{Lixo}_i + \beta_3 \text{Renda}_i + \beta_4 \text{SemPav}_i + \beta_5 \text{SemCalç}_i + \beta_6 \text{Densidade}_i,
+\end{equation}
+em que $\mu_i = E(Y_i \mid \mathbf{X}_i)$.
+
+Como a resposta é o número de domicílios com determinada característica dentro de um total conhecido, também foram investigados os modelos Binomial e Beta-Binomial com ligação logito. Com $p_i$ a proporção esperada de DPP com esgotamento inadequado, o modelo aditivo é
+\begin{equation}
+\operatorname{logit}(p_i) = \log\!\left(\frac{p_i}{1-p_i}\right) = \beta_0 + \beta_1 \text{Água}_i + \beta_2 \text{Lixo}_i + \beta_3 \text{Renda}_i + \beta_4 \text{SemPav}_i + \beta_5 \text{SemCalç}_i + \beta_6 \text{Densidade}_i.
+\end{equation}
+
+No modelo Binomial, $Y_i \mid \mathbf{X}_i \sim \text{Binomial}(DPP_i, p_i)$. A Beta-Binomial acomoda variabilidade adicional, preservando a restrição da resposta, com
+\begin{equation}
+\operatorname{Var}(Y_i \mid \mathbf{X}_i) = n_i p_i (1-p_i)\,\frac{n_i + \phi}{1 + \phi}, \qquad n_i = DPP_i,
+\end{equation}
+em que $\phi$ é o parâmetro de dispersão estimado.
+
+A análise exploratória sugeriu uma associação não linear com o abastecimento de água. Por isso, foi investigada a especificação Beta-Binomial quadrática:
+\begin{equation}
+\operatorname{logit}(p_i) = \beta_0 + \beta_1 \text{Água}_i + \beta_2 \text{Água}_i^2 + \beta_3 \text{Lixo}_i + \beta_4 \text{Renda}_i + \beta_5 \text{SemPav}_i + \beta_6 \text{SemCalç}_i + \beta_7 \text{Densidade}_i.
+\end{equation}
+Nessa especificação, os coeficientes linear e quadrático da água devem ser interpretados conjuntamente. Para comparação, também foi ajustada a especificação quadrática do estudo anterior, apenas com água, lixo e renda, que é encaixada no modelo acima.
+
+\subsection{Estimação, seleção e diagnóstico dos modelos}
+
+Os modelos Poisson, Binomial, Binomial Negativa e Beta-Binomiais foram ajustados por máxima verossimilhança. O Quasi-Poisson foi ajustado por quase-verossimilhança, com um parâmetro de dispersão adicional. Os modelos Beta-Binomiais foram ajustados com o pacote \texttt{glmmTMB} no software R.
+
+A qualidade de ajuste na amostra foi comparada pelo AIC e pelo BIC, quando aplicáveis; o Quasi-Poisson não possui verossimilhança completa e foi excluído dessa comparação. A superdispersão foi avaliada pela razão entre a soma dos quadrados dos resíduos de Pearson e os graus de liberdade residuais.
+
+Para a Binomial Negativa e as Beta-Binomiais, foram realizados diagnósticos com resíduos simulados pelo pacote \texttt{DHARMa}: uniformidade (Kolmogorov-Smirnov), dispersão, observações discrepantes e quantis condicionais em função dos valores ajustados. As especificações encaixadas foram comparadas pelo teste da razão de verossimilhanças.
+
+Foram investigadas observações influentes pela distância de Cook e conduzida uma análise de sensibilidade, reajustando os modelos após a exclusão temporária dos municípios mais influentes. Essa exclusão foi usada apenas como diagnóstico, mantendo-se todos os municípios na análise principal.
+
+Os coeficientes dos modelos com ligação logito foram interpretados por razões de chances, e os dos modelos com ligação logarítmica, por efeitos multiplicativos sobre a taxa esperada. Para o modelo final, foram examinadas proporções esperadas em cenários das covariáveis, com as demais fixadas em suas medianas, e intervalos de confiança de Wald de 95\%.
+
+\subsection{Divisão dos dados e avaliação preditiva}
+
+A capacidade preditiva foi avaliada por validação cruzada com cinco grupos. Os 347 municípios foram distribuídos aleatoriamente com semente fixa, resultando em dois grupos de 70 e três de 69 municípios. Em cada iteração, quatro grupos foram usados no ajuste e o restante na validação, de modo que cada município recebeu uma única previsão fora da amostra. As mesmas partições foram usadas para a Binomial Negativa, as Beta-Binomiais aditiva e quadrática e a especificação quadrática com três covariáveis.
+
+O desempenho foi avaliado pelo erro absoluto médio (MAE), pela raiz do erro quadrático médio (RMSE) e pelo erro absoluto médio das proporções:
+\begin{equation}
+\text{MAE} = \frac{1}{n}\sum_{i=1}^{n} |y_i - \hat{y}_i|, \qquad
+\text{RMSE} = \sqrt{\frac{1}{n}\sum_{i=1}^{n} (y_i - \hat{y}_i)^2}, \qquad
+\text{MAE}_{\text{prop}} = \frac{1}{n}\sum_{i=1}^{n} \left|\frac{y_i}{DPP_i} - \frac{\hat{y}_i}{DPP_i}\right|.
+\end{equation}
+
+O MAE expressa o erro médio na escala da contagem, e o RMSE dá maior peso aos erros grandes. O $\text{MAE}_{\text{prop}}$ evita que a comparação seja dominada pelos municípios mais populosos. As métricas globais foram calculadas sobre as previsões fora da amostra. Ressalta-se que a validação cruzada também participou da escolha do modelo final.
+
+% =====================================================================
+\section{Resultados}
+
+Inicialmente, foram ajustados os modelos Poisson, Quasi-Poisson e Binomial Negativa, com \emph{offset} $\log(DPP_i)$, e o modelo Binomial, considerando o número de domicílios com e sem esgotamento inadequado.
+
+A Tabela~\ref{tab:iniciais} apresenta os critérios de informação e os índices de dispersão. O Poisson apresentou dispersão de Pearson de 514,71, e a razão entre a deviance residual e os graus de liberdade foi de 534,51, valores muito acima do esperado sob uma estrutura de variância adequada.
+
+\begin{table}[H]
+\centering
+\caption{Comparação dos modelos iniciais (seis covariáveis).}
+\label{tab:iniciais}
+\begin{tabular}{lrrr}
+\toprule
+Modelo & Dispersão de Pearson & AIC & BIC \\
+\midrule
+Poisson & 514,71 & 184.484,05 & 184.511,00 \\
+Quasi-Poisson & 514,71 & - & - \\
+Binomial & 537,99 & 191.143,25 & 191.170,20 \\
+Binomial Negativa & 1,05 & 5.097,87 & 5.128,66 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+O Quasi-Poisson manteve as estimativas pontuais do Poisson, mas ajustou os erros-padrão à variabilidade adicional. Com essa correção, a ausência de pavimentação deixou de ser significativa a 5\% ($p = 0{,}057$) e a evidência para a água ficou bem mais fraca ($p = 0{,}040$), o que ilustra como a subestimação da variância no Poisson produz evidências excessivamente otimistas.
+
+A Binomial Negativa reduziu a dispersão de Pearson para 1,05, e seu AIC (5.097,87) foi muito inferior ao do Poisson. Nesse modelo, lixo, renda e ausência de calçada foram significativos ($p < 0{,}001$), enquanto água ($p = 0{,}46$), ausência de pavimentação ($p = 0{,}15$) e densidade ($p = 0{,}096$) não foram.
+
+A Fig.~\ref{fig:respoisbn} compara os resíduos de Pearson dos dois modelos. No Poisson, a amplitude dos resíduos é muito grande. Na Binomial Negativa, os resíduos concentram-se perto de zero, embora ainda existam valores positivos elevados, como em Saltinho (7,06).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{images/fig8.png}
+\caption{Resíduos de Pearson versus valores ajustados: (a) Poisson e (b) Binomial Negativa.}
+\label{fig:respoisbn}
+\end{figure}
+
+A Binomial Negativa, porém, não incorpora o limite superior da resposta. O modelo previu 30.817 domicílios inadequados em São Sebastião, que possui 28.970 DPP, o que corresponde a 106,4\% do total. Com três covariáveis, esse problema ocorria em Ilhabela e São Sebastião. A inclusão das novas variáveis o reduziu, mas não o eliminou.
+
+O modelo Binomial respeita esse limite, mas sua dispersão de Pearson (537,99) mostra que a estrutura de variância é insuficiente. A investigação da Beta-Binomial foi motivada, portanto, tanto pela superdispersão quanto pela necessidade de uma distribuição compatível com os limites da resposta.
+
+As maiores distâncias de Cook na Binomial Negativa foram observadas em Ilhabela (0,143), Saltinho (0,086), São Sebastião (0,077) e Bertioga (0,075), todas acima da referência $4/n \approx 0{,}0115$. Ilhabela e São Sebastião têm os maiores valores de água inadequada da amostra (cerca de 6\%).
+
+A Tabela~\ref{tab:casos} compara as proporções observadas e previstas nesses dois municípios. A Beta-Binomial aditiva eliminou as previsões acima de 100\%, mas ainda superestimou fortemente ambos os casos. A especificação quadrática aproximou as previsões dos valores observados.
+
+\begin{table}[H]
+\centering
+\caption{Proporções observadas e ajustadas de DPP com esgotamento inadequado (\%).}
+\label{tab:casos}
+\begin{tabular}{lrrrr}
+\toprule
+Município & Observado & Binomial Negativa & BB aditiva & BB quadrática \\
+\midrule
+Ilhabela & 4,16 & 73,59 & 14,47 & 5,56 \\
+São Sebastião & 9,54 & 106,38 & 21,69 & 7,21 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Comparação dos modelos Beta-Binomiais}
+
+A Fig.~\ref{fig:obsajust} compara as proporções observadas e ajustadas nas duas especificações Beta-Binomiais. Na aditiva, Ilhabela e São Sebastião aparecem bem acima da diagonal. Com o termo quadrático, as previsões desses municípios se aproximam dos valores observados. Em ambas, persiste dispersão considerável em torno da diagonal, sobretudo entre os municípios com maiores proporções observadas.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.85\textwidth]{images/fig15.png}
+\caption{Proporções observadas e ajustadas: (a) Beta-Binomial aditiva e (b) Beta-Binomial quadrática. Em laranja, Ilhabela e São Sebastião.}
+\label{fig:obsajust}
+\end{figure}
+
+A Tabela~\ref{tab:coefbb} apresenta as estimativas. Na especificação aditiva, lixo e ausência de calçada tiveram coeficientes positivos e renda, negativo ($p < 0{,}001$). Água ($p = 0{,}15$), ausência de pavimentação ($p = 0{,}85$) e densidade ($p = 0{,}21$) não foram significativas.
+
+\begin{table}[H]
+\centering
+\caption{Estimativas dos modelos Beta-Binomiais: estimativa (erro-padrão).}
+\label{tab:coefbb}
+\begin{tabular}{lrr}
+\toprule
+Variável & BB aditiva & BB quadrática \\
+\midrule
+Intercepto & $-$3,109 (0,972) & $-$2,935 (0,954) \\
+Água & $-$6,957 (4,784) & 65,255 (11,536) \\
+Água$^2$ & - & $-$1.504,256 (258,905) \\
+Lixo & 9,463 (1,429) & 10,045 (1,315) \\
+Renda & $-$0,856 (0,171) & $-$0,859 (0,160) \\
+SemPav & 0,142 (0,753) & $-$1,636 (0,762) \\
+SemCalç & 5,941 (0,700) & 6,635 (0,654) \\
+Densidade & 0,391 (0,313) & 0,284 (0,310) \\
+\midrule
+$\phi$ & 29,96 & 33,90 \\
+AIC & 5.134,74 & 5.098,03 \\
+BIC & 5.165,54 & 5.132,67 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+O coeficiente linear negativo da água na especificação aditiva não deve ser lido como associação negativa. A água inadequada é correlacionada com a ausência de calçada, e o termo linear impõe uma relação monotônica que não se ajusta à forma observada. Com o termo quadrático, os coeficientes linear (65,255) e quadrático ($-$1.504,256) passaram a ser significativos ($p < 0{,}001$), indicando uma associação não linear com concavidade negativa na escala logito.
+
+O máximo da curva ocorre em $x^* = -\hat\beta_1/(2\hat\beta_2) \approx 2{,}17\%$ de abastecimento inadequado. Como a associação depende do nível da própria covariável, ela não pode ser resumida por uma única razão de chances.
+
+Na especificação quadrática, a ausência de pavimentação passou a ter coeficiente negativo e significativo ($p = 0{,}032$). Esse sinal contrasta com a correlação bivariada positiva e deve ser interpretado com cautela: como SemPav e SemCalç são fortemente correlacionadas, o coeficiente representa o efeito de vias sem pavimentação para um mesmo nível de ausência de calçada, e não o efeito isolado da pavimentação.
+
+A Tabela~\ref{tab:lrt} apresenta os testes da razão de verossimilhanças. O termo quadrático reduziu o AIC em 36,72 e o BIC em 32,87 pontos, com estatística de 38,72 (1 g.l., $p < 0{,}001$).
+
+A inclusão das três novas variáveis no modelo quadrático do estudo anterior reduziu o AIC de 5.188,92 para 5.098,03 e o BIC de 5.212,01 para 5.132,67. A estatística da razão de verossimilhanças foi de 96,89 com 3 g.l. ($p < 0{,}001$), o que indica contribuição conjunta relevante das novas covariáveis.
+
+\begin{table}[H]
+\centering
+\caption{Testes da razão de verossimilhanças entre especificações Beta-Binomiais encaixadas.}
+\label{tab:lrt}
+\begin{tabular}{lrrrrrrl}
+\toprule
+Modelo & Parâm. & AIC & BIC & Log-verossim. & $\chi^2$ & g.l. & Valor-p \\
+\midrule
+BB quadrática (3 covariáveis) & 6 & 5.188,92 & 5.212,01 & $-$2.588,46 & - & - & - \\
+BB aditiva (6 covariáveis) & 8 & 5.134,74 & 5.165,54 & $-$2.559,37 & - & - & - \\
+BB quadrática (6 covariáveis) & 9 & 5.098,03 & 5.132,67 & $-$2.540,01 & & & \\
+\quad vs. aditiva & & & & & 38,72 & 1 & $4{,}9\times10^{-10}$ \\
+\quad vs. 3 covariáveis & & & & & 96,89 & 3 & $< 2{,}2\times10^{-16}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Vale notar que o AIC da Beta-Binomial quadrática é praticamente igual ao da Binomial Negativa (5.097,87), que tem BIC ligeiramente menor (5.128,66). A preferência pela Beta-Binomial não decorre, portanto, dos critérios de informação, mas da compatibilidade com o limite da resposta e do desempenho preditivo apresentado adiante.
+
+\subsection{Diagnóstico dos resíduos dos modelos Beta-Binomiais}
+
+A Fig.~\ref{fig:dharma} apresenta os resíduos simulados em função das proporções ajustadas, e a Tabela~\ref{tab:dharma}, os testes globais. A última coluna reproduz os resultados da especificação quadrática com três covariáveis.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{images/fig11.png}
+\caption{Resíduos simulados do DHARMa em função das proporções ajustadas: (a) Beta-Binomial aditiva e (b) Beta-Binomial quadrática. As curvas representam quantis condicionais dos resíduos, e as regiões sombreadas, a variabilidade esperada sob o modelo. Curvas vermelhas indicam desvios significativos.}
+\label{fig:dharma}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Valores-p dos testes de diagnóstico dos resíduos simulados (DHARMa).}
+\label{tab:dharma}
+\begin{tabular}{lrrr}
+\toprule
+Teste & BB aditiva & BB quadrática & BB quadrática (3 cov.) \\
+\midrule
+Uniformidade global (KS) & 0,113 & 0,092 & 0,022 \\
+Dispersão & 0,708 & 0,876 & 0,746 \\
+Outliers & 0,700 & 0,300 & 0,120 \\
+Quantis condicionais & $< 0{,}001$ & $< 0{,}001$ & 0,087 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Com as seis covariáveis, o teste de uniformidade deixou de ser significativo a 5\% nas duas especificações, ao contrário do que ocorria no modelo com três covariáveis. Os testes de dispersão e de outliers também não indicaram problemas.
+
+Por outro lado, o teste dos quantis condicionais passou a ser significativo. As curvas da Fig.~\ref{fig:dharma} mostram resíduos abaixo do esperado nas menores proporções ajustadas e acima do esperado na faixa intermediária, entre cerca de 10\% e 15\%. Ou seja, o modelo tende a superestimar municípios de baixa inadequação e a subestimar os de inadequação intermediária.
+
+Em conjunto, as novas covariáveis melhoraram a distribuição marginal dos resíduos, mas introduziram um padrão sistemático em função do valor ajustado. A especificação quadrática é mantida como principal candidata, com ressalvas quanto à adequação residual e à interpretação inferencial.
+
+\subsection{Análise de sensibilidade}
+
+O modelo Beta-Binomial quadrático foi reajustado após a exclusão temporária de Ilhabela e São Sebastião. A Tabela~\ref{tab:sens} apresenta a variação dos coeficientes em magnitude.
+
+\begin{table}[H]
+\centering
+\caption{Variação dos coeficientes da Beta-Binomial quadrática após a exclusão temporária de Ilhabela e São Sebastião.}
+\label{tab:sens}
+\begin{tabular}{lrrr}
+\toprule
+Variável & Modelo completo & Sem os 2 municípios & Variação na magnitude \\
+\midrule
+Intercepto & $-$2,9348 & $-$2,8935 & $-$1,41\% \\
+Água & 65,2550 & 76,1672 & +16,72\% \\
+Água$^2$ & $-$1.504,2562 & $-$1.987,4852 & +32,12\% \\
+Lixo & 10,0452 & 10,0979 & +0,53\% \\
+Renda & $-$0,8587 & $-$0,8563 & $-$0,27\% \\
+SemPav & $-$1,6360 & $-$1,4868 & $-$9,12\% \\
+SemCalç & 6,6352 & 6,5303 & $-$1,58\% \\
+Densidade & 0,2836 & 0,2631 & $-$7,23\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Os coeficientes da água foram os mais sensíveis: o linear aumentou 16,72\% e o quadrático, 32,12\% em magnitude. Lixo, renda e ausência de calçada variaram menos de 2\%, e ausência de pavimentação e densidade, entre 7\% e 10\%, todos mantendo o sinal.
+
+A Fig.~\ref{fig:sens} mostra as curvas previstas com e sem os dois municípios, com as demais covariáveis nas medianas. As curvas são próximas entre 0\% e 1\% de água inadequada, faixa que concentra a maior parte dos municípios, e divergem acima disso. O máximo desloca-se de 2,17\% para 1,92\%.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.65\textwidth]{images/fig14.png}
+\caption{Análise de sensibilidade da associação entre abastecimento de água inadequado e proporção prevista de esgotamento inadequado na Beta-Binomial quadrática. As marcas inferiores mostram a distribuição observada da água inadequada, com Ilhabela e São Sebastião em laranja.}
+\label{fig:sens}
+\end{figure}
+
+A curvatura da água continua, portanto, dependente de poucas observações extremas, e as previsões acima de 1\% de abastecimento inadequado são menos sustentadas pelos dados.
+
+\subsection{Avaliação preditiva por validação cruzada}
+
+A Tabela~\ref{tab:cv} apresenta as métricas globais da validação cruzada. A Binomial Negativa teve os maiores erros nas três métricas, e a Beta-Binomial quadrática com seis covariáveis, os menores.
+
+\begin{table}[H]
+\centering
+\caption{Desempenho preditivo na validação cruzada com cinco grupos.}
+\label{tab:cv}
+\begin{tabular}{lrrr}
+\toprule
+Modelo & MAE (domicílios) & RMSE (domicílios) & MAE das proporções (\pp) \\
+\midrule
+Binomial Negativa & 984,13 & 3.108,10 & 4,26 \\
+Beta-Binomial aditiva & 808,47 & 1.819,81 & 3,28 \\
+Beta-Binomial quadrática & 747,26 & 1.521,87 & 3,05 \\
+Beta-Binomial quadrática (3 cov.) & 913,91 & 1.761,44 & 3,70 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Em relação à especificação aditiva, o termo quadrático reduziu o MAE em 7,6\%, o RMSE em 16,4\% e o MAE das proporções em 0,22 \pp. Em relação ao modelo quadrático com três covariáveis, as novas variáveis reduziram o MAE em 18,2\%, o RMSE em 13,6\% e o MAE das proporções em 0,65 \pp.
+
+\begin{table}[H]
+\centering
+\caption{MAE das proporções por fold (pontos percentuais).}
+\label{tab:folds}
+\begin{tabular}{crrrr}
+\toprule
+Fold & Binomial Negativa & BB aditiva & BB quadrática & BB quadrática (3 cov.) \\
+\midrule
+1 & 4,58 & 3,32 & 3,04 & 3,59 \\
+2 & 4,04 & 3,32 & 3,15 & 4,04 \\
+3 & 4,50 & 2,82 & 2,56 & 3,13 \\
+4 & 4,41 & 3,64 & 3,58 & 4,13 \\
+5 & 3,78 & 3,28 & 2,93 & 3,61 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A Tabela~\ref{tab:folds} e a Fig.~\ref{fig:cv} mostram o MAE das proporções em cada fold. A Beta-Binomial quadrática com seis covariáveis teve o menor erro nos cinco folds. No estudo anterior, a vantagem do termo quadrático não era uniforme entre as partições; com as novas covariáveis, ela passou a ser consistente, embora pequena no fold 4 (3,58 contra 3,64 \pp).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.65\textwidth]{images/fig12.png}
+\caption{MAE das proporções, em pontos percentuais, nos cinco folds da validação cruzada.}
+\label{fig:cv}
+\end{figure}
+
+A Binomial Negativa continuou sendo o modelo com maior erro em todos os folds. A Beta-Binomial quadrática foi mantida como modelo final, considerando conjuntamente a coerência da estrutura probabilística com a resposta, os critérios de informação e o desempenho preditivo, com as ressalvas dos diagnósticos residuais e da análise de sensibilidade.
+
+\subsection{Interpretação do modelo final}
+
+A Tabela~\ref{tab:or} apresenta as razões de chances das covariáveis com termo apenas linear, com intervalos de Wald de 95\%.
+
+\begin{table}[H]
+\centering
+\caption{Razões de chances (RC) da Beta-Binomial quadrática.}
+\label{tab:or}
+\begin{tabular}{llrcr}
+\toprule
+Variável & Incremento & RC & IC 95\% & Valor-p \\
+\midrule
+Lixo & +1 \pp & 1,106 & [1,078; 1,135] & $< 0{,}001$ \\
+Renda & +1 SM & 0,424 & [0,310; 0,580] & $< 0{,}001$ \\
+SemPav & +1 \pp & 0,984 & [0,969; 0,999] & 0,032 \\
+SemCalç & +1 \pp & 1,069 & [1,055; 1,082] & $< 0{,}001$ \\
+Densidade & +0,1 morador & 1,029 & [0,968; 1,093] & 0,360 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Mantidas as demais covariáveis, um aumento de 1 \pp\ no destino inadequado do lixo esteve associado a um aumento de cerca de 10,6\% nas chances de esgotamento inadequado. Um salário mínimo a mais no rendimento mediano esteve associado a uma redução de cerca de 57,6\% nas chances.
+
+Entre as novas variáveis, a ausência de calçada teve a associação mais forte: cada ponto percentual a mais esteve associado a um aumento de cerca de 6,9\% nas chances. A densidade domiciliar não apresentou associação significativa, e o intervalo de sua razão de chances inclui 1.
+
+A Fig.~\ref{fig:efeitos} mostra as proporções previstas em função da água e da ausência de calçada, com as demais covariáveis nas medianas. A proporção prevista passa de 3,69\%, sem abastecimento inadequado, para 5,95\% com 1\% de abastecimento inadequado e 7,19\% com 2\%. Para a ausência de calçada, passa de 3,16\% (0\%) para 5,96\% (10\%) e 10,96\% (20\%).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.9\textwidth]{images/fig13.png}
+\caption{Proporção prevista de esgotamento inadequado pela Beta-Binomial quadrática em função de (a) abastecimento de água inadequado e (b) DPP sem calçada, com as demais covariáveis nas medianas. A região sombreada representa o IC de 95\%.}
+\label{fig:efeitos}
+\end{figure}
+
+Os intervalos de confiança se alargam nas faixas com poucos municípios, como acima de 1\% de água inadequada e acima de cerca de 20\% de ausência de calçada.
+
+\subsection{Avaliação da calibração preditiva}
+
+A calibração da Beta-Binomial quadrática foi avaliada com as previsões fora da amostra da validação cruzada. Os municípios foram organizados em cinco grupos pelos quintis das proporções previstas, e as médias observadas e previstas foram comparadas com o mesmo peso para cada município (Tabela~\ref{tab:calib} e Fig.~\ref{fig:calib}).
+
+\begin{table}[H]
+\centering
+\caption{Calibração das previsões obtidas por validação cruzada.}
+\label{tab:calib}
+\begin{tabular}{crrrr}
+\toprule
+Grupo & Municípios & Observado (\%) & Previsto (\%) & Diferença (\pp) \\
+\midrule
+1 & 70 & 1,771 & 2,649 & $-$0,877 \\
+2 & 69 & 2,498 & 3,488 & $-$0,990 \\
+3 & 69 & 4,854 & 4,452 & +0,403 \\
+4 & 69 & 5,667 & 5,947 & $-$0,280 \\
+5 & 70 & 13,788 & 12,681 & +1,107 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.45\textwidth]{images/fig16.png}
+\caption{Calibração das proporções previstas pela Beta-Binomial quadrática, com previsões da validação cruzada.}
+\label{fig:calib}
+\end{figure}
+
+Nos dois grupos de menor proporção prevista, houve superestimação de cerca de 0,9 a 1,0 \pp, o que é coerente com o padrão dos quantis condicionais do DHARMa. No grupo de maior proporção, houve subestimação de 1,1 \pp. Os grupos 3 e 4 ficaram próximos da diagonal.
+
+A concordância agregada é razoável, mas não implica precisão individual elevada, pois discrepâncias entre municípios podem se compensar nas médias. Além disso, como a validação cruzada participou da escolha do modelo, essa avaliação não constitui uma validação externa independente.
+
+\subsection{Investigação dos maiores erros preditivos}
+
+A Tabela~\ref{tab:erros} apresenta os dez municípios com maiores erros absolutos nas previsões fora da amostra, e a Fig.~\ref{fig:oof} os destaca entre os 347 municípios.
+
+\begin{table}[H]
+\centering
+\caption{Dez maiores erros absolutos de previsão da Beta-Binomial quadrática na validação cruzada.}
+\label{tab:erros}
+\begin{tabular}{lrrrr}
+\toprule
+Município & Observado (\%) & Previsto (\%) & Erro (\pp) & SemCalç (\%) \\
+\midrule
+Campos do Jordão & 7,25 & 43,13 & $-$35,88 & 40,1 \\
+Redenção da Serra & 49,82 & 13,99 & +35,83 & 8,8 \\
+Alambari & 32,82 & 8,92 & +23,90 & 16,7 \\
+São Lourenço da Serra & 27,86 & 7,93 & +19,92 & 6,4 \\
+Monte Alegre do Sul & 22,00 & 5,34 & +16,66 & 7,8 \\
+Bertioga & 10,28 & 26,85 & $-$16,58 & 36,4 \\
+Mairinque & 24,95 & 9,33 & +15,62 & 11,0 \\
+Monteiro Lobato & 22,58 & 7,71 & +14,87 & 4,0 \\
+Jambeiro & 29,18 & 14,76 & +14,42 & 28,8 \\
+Peruíbe & 4,40 & 18,54 & $-$14,14 & 21,1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.6\textwidth]{images/fig17.png}
+\caption{Proporções observadas e previstas fora da amostra pela Beta-Binomial quadrática, com destaque para os dez maiores erros absolutos.}
+\label{fig:oof}
+\end{figure}
+
+Sete dos dez maiores erros são subestimações, com destaque para Redenção da Serra, Alambari e São Lourenço da Serra. Esses municípios têm alta inadequação do esgotamento sem valores igualmente altos nas covariáveis, o que sugere fatores não incluídos no modelo.
+
+As três superestimações (Campos do Jordão, Bertioga e Peruíbe) ocorreram em municípios com proporções muito elevadas de domicílios sem calçada, entre 21,1\% e 40,1\%, frente a uma mediana de 2,7\% na amostra. Campos do Jordão passou a ser o maior erro absoluto. Essa variável melhora o ajuste global, mas pode levar a previsões altas onde a ausência de calçada não se traduz em esgotamento inadequado, o que possivelmente reflete particularidades de municípios turísticos e litorâneos.
+
+Esses resultados explicam por que a concordância média da calibração não implica precisão individual elevada. As previsões individuais devem ser interpretadas com cautela, especialmente para municípios com valores extremos das covariáveis.
+
+\subsection{Distribuição espacial}
+
+A Fig.~\ref{fig:mapas} apresenta a distribuição espacial das proporções observadas e previstas fora da amostra, e a Fig.~\ref{fig:mapaerro}, o erro de previsão (observado menos previsto). Os municípios em cinza não integram a base analítica.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{images/fig18.png}
+\caption{Distribuição espacial da proporção (a) observada e (b) prevista pela Beta-Binomial quadrática na validação cruzada.}
+\label{fig:mapas}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.65\textwidth]{images/fig19.png}
+\caption{Distribuição espacial do erro de previsão (observado menos previsto), em pontos percentuais.}
+\label{fig:mapaerro}
+\end{figure}
+
+O mapa das proporções observadas evidencia heterogeneidade territorial: embora a maioria dos municípios tenha proporções baixas, há valores elevados em diferentes regiões, com concentração visível no litoral e no Vale do Paraíba.
+
+O mapa das previsões reproduz o padrão espacial geral, porém de forma mais suavizada. O mapa de erros mostra valores próximos de zero na maior parte do território, mas com áreas de subestimação e superestimação mais pronunciadas, incluindo superestimações no litoral, o que indica que o desempenho do modelo não é uniforme no território.
+
+% =====================================================================
+\section{Discussão}
+
+\subsection{Associações entre saneamento, infraestrutura urbana e condições socioeconômicas}
+
+Os resultados indicam que a inadequação do esgotamento nos municípios urbanos paulistas está associada a outros componentes do saneamento, à infraestrutura do entorno e ao rendimento mediano. A precariedade sanitária não deve ser compreendida como uma deficiência isolada do esgotamento, mas como parte de um conjunto mais amplo de desigualdades territoriais e socioeconômicas.
+
+A ausência de calçada foi a uma variável com associação forte e a contribuiu para a melhoria do ajuste. Esse resultado é coerente com a interpretação de que áreas com urbanização incompleta, em que o sistema viário não está consolidado, tendem também a não estar conectadas à rede coletora de esgoto. A calçada funciona, nesse sentido, como um indicador de consolidação urbana.
+
+O coeficiente negativo da ausência de pavimentação deve ser interpretado com cautela. Ele não indica que vias não pavimentadas reduzam a inadequação do esgotamento: dada a forte correlação com a ausência de calçada, o coeficiente compara municípios com a mesma proporção de domicílios sem calçada.
+
+A associação com o abastecimento de água inadequado apresentou comportamento não linear. Mantidas as demais covariáveis nas medianas, a proporção prevista de esgotamento inadequado aumenta de 3,69\% para 5,95\% quando a água inadequada passa de 0 para 1\%. A curvatura, no entanto, depende parcialmente de municípios com valores extremos dessa covariável e deve ser analisada com cautela acima de 1\%.
+
+O destino inadequado do lixo manteve associação positiva, compatível com a interpretação de que diferentes deficiências de serviços urbanos compartilham condicionantes territoriais. A associação municipal, contudo, não demonstra que os mesmos domicílios apresentem simultaneamente as duas inadequações, o que exigiria informações desagregadas.
+
+O rendimento mediano manteve associação negativa, com magnitude estável em relação ao estudo anterior. Saiani, Toneto Junior e Dourado \cite{saiani2013} destacam que as diferenças de acesso ao saneamento não decorrem apenas da capacidade de pagamento das famílias, mas também das condições de oferta e da distribuição da infraestrutura. A associação com o rendimento pode refletir, portanto, características institucionais e territoriais dos municípios.
+
+O número médio de moradores por domicílio não apresentou associação significativa após o controle pelas demais variáveis. Uma possível explicação é sua baixa variabilidade entre os municípios urbanos analisados, entre 2,5 e 3,4 moradores, o que limita a capacidade de detectar seu efeito na escala municipal.
+
+Nahas et al. \cite{nahas2019} identificaram desigualdades socioeconômicas e territoriais no acesso à água e ao esgotamento na Região Metropolitana de Belo Horizonte. No contexto paulista, Xavier et al. \cite{xavier2026} mostraram que indicadores agregados podem ocultar diferenças territoriais relevantes. Embora esta pesquisa se concentre em municípios urbanos, seus resultados também apontam para a heterogeneidade das condições de saneamento.
+
+As associações identificadas foram estimadas a partir de dados observacionais agregados por município. Não se pode afirmar que alterações no rendimento, na infraestrutura viária ou em outro serviço produzam mudanças causais na inadequação do esgotamento, nem transferir as associações municipais para domicílios individuais.
+
+\subsection{Escolha do modelo}
+
+A comparação entre as especificações mostrou a importância de considerar não apenas a qualidade de ajuste, mas também a compatibilidade entre a distribuição e a natureza da resposta. A Binomial Negativa acomodou a superdispersão e teve AIC praticamente igual ao da Beta-Binomial quadrática, mas continuou produzindo previsão acima do total de domicílios em São Sebastião.
+
+Os modelos Beta-Binomiais incorporam diretamente o número de domicílios com e sem esgotamento inadequado e permitem variabilidade superior à da Binomial. Entre eles, a especificação quadrática apresentou melhor ajuste segundo AIC, BIC e o teste da razão de verossimilhanças.
+
+A inclusão das três novas covariáveis trouxe a melhoria mais expressiva do estudo. O MAE das proporções na validação cruzada caiu de 3,70 para 3,05 \pp, com melhora nos cinco folds, e o teste de uniformidade dos resíduos deixou de ser significativo.
+
+A especificação aditiva impõe uma relação linear entre a água e o logito da proporção esperada, o que pode gerar viés de especificação. O termo quadrático aumenta a flexibilidade, mas torna as estimativas mais sensíveis à amostra, como mostrou a análise de sensibilidade. Como os componentes de viés e variância do erro preditivo não foram estimados diretamente, os resultados não permitem afirmar que houve sobreajuste.
+
+Os diagnósticos também apontam limitações. O teste dos quantis condicionais tornou-se significativo, indicando superestimação nas menores proporções ajustadas e subestimação na faixa intermediária, padrão confirmado pela calibração. A melhora global do ajuste, portanto, não eliminou todos os indícios de inadequação da especificação.
+
+A Beta-Binomial quadrática com seis covariáveis foi considerada a especificação mais favorável, por combinar estrutura compatível com os limites da resposta, melhor ajuste entre os modelos Beta-Binomiais e menores erros na validação cruzada. A sensibilidade da curvatura, o padrão nos quantis condicionais e os erros em municípios específicos reforçam a necessidade de cautela.
+
+\subsection{Limitações}
+
+A primeira limitação decorre do caráter observacional e agregado dos dados. As associações representam relações entre indicadores municipais, e não necessariamente entre características de domicílios.
+
+As seis covariáveis não esgotam os fatores que influenciam o esgotamento sanitário. Distribuição espacial da população, padrões de ocupação, condições geográficas, investimentos históricos, gestão dos serviços e diferenças institucionais podem explicar parte da heterogeneidade observada, como sugerem os grandes erros em municípios turísticos e de pequeno porte.
+
+A ausência de pavimentação e a ausência de calçada são fortemente correlacionadas, o que dificulta a interpretação isolada de seus coeficientes. A densidade domiciliar tem pouca variabilidade entre os municípios analisados.
+
+Quanto à modelagem, o teste dos quantis condicionais indicou um padrão sistemático nos resíduos, e a curvatura da água depende parcialmente de municípios extremos. A calibração mostrou concordância média razoável, mas a investigação individual revelou discrepâncias expressivas.
+
+As métricas das proporções e a calibração atribuíram o mesmo peso a cada município, independentemente do número de domicílios. Essa abordagem é adequada para a escala municipal, mas não corresponde ao desempenho agregado em nível domiciliar.
+
+A modelagem não incorporou a localização geográfica nem estruturas de dependência espacial. Municípios próximos podem compartilhar características ambientais, econômicas ou institucionais, e a existência de autocorrelação espacial não foi avaliada nesta etapa.
+
+Apesar dessas limitações, os resultados oferecem subsídios para caracterizar as desigualdades de saneamento no território paulista. A identificação de municípios com alta inadequação observada, ou com grandes discrepâncias entre valores observados e previstos, pode indicar situações que demandam investigação mais detalhada. Os mapas complementam a análise, embora sua leitura descritiva não seja suficiente para demonstrar dependência espacial.
+
+% =====================================================================
+\section{Conclusão}
+
+Este estudo investigou a associação entre a inadequação do esgotamento sanitário e as condições de abastecimento de água, destino do lixo, infraestrutura viária, rendimento e adensamento domiciliar em 347 municípios urbanos do Estado de São Paulo, com dados do Censo Demográfico de 2022. Foram comparadas diferentes especificações de MLG e extensões capazes de acomodar a superdispersão, considerando qualidade de ajuste e desempenho preditivo.
+
+A inadequação do esgotamento apresentou associação positiva com o destino inadequado do lixo e com a ausência de calçada, e negativa com o rendimento mediano. Para o abastecimento de água inadequado, identificou-se uma relação não linear, sensível a municípios com valores extremos. A densidade domiciliar não apresentou associação significativa.
+
+A inclusão das variáveis de infraestrutura urbana melhorou de forma consistente o ajuste e a capacidade preditiva em relação ao modelo com três covariáveis. Esse resultado reforça que a precariedade sanitária está ligada ao grau de consolidação urbana do território, e não apenas a outros serviços de saneamento e à renda.
+
+Entre os modelos avaliados, a Beta-Binomial quadrática apresentou os resultados mais favoráveis. Seu uso para previsões municipais específicas, porém, deve considerar as limitações discutidas na Seção~V-C. Trabalhos futuros podem investigar indicadores compostos de infraestrutura viária e modelos com estrutura espacial.
+
+A combinação entre informações censitárias, avaliação preditiva e análise das particularidades municipais pode oferecer subsídios para identificar situações que demandam investigação mais aprofundada e para o planejamento de políticas voltadas à redução das desigualdades de acesso ao saneamento.
+
+\newpage
+
+% =====================================================================
+\begin{thebibliography}{99}
+
+\bibitem{fjp2021} Fundação João Pinheiro, ``Déficit habitacional no Brasil: 2016-2019,'' Fundação João Pinheiro, Belo Horizonte, Tech. Rep., 2021.
+
+\bibitem{maricato2001} E. Maricato, \emph{Brasil, cidades: alternativas para a crise urbana}. Petrópolis: Vozes, 2001.
+
+\bibitem{arantes2000} O. B. F. Arantes, C. B. Vainer, and E. Maricato, \emph{A cidade do pensamento único: desmanchando consensos}. Petrópolis: Vozes, 2000.
+
+\bibitem{rolnik2015} R. Rolnik, \emph{Guerra dos lugares: a colonização da terra e da moradia na era das finanças}. São Paulo: Boitempo, 2015.
+
+\bibitem{marques2010} E. Marques, \emph{Redes sociais, segregação e pobreza}. São Paulo: Editora UNESP, 2010.
+
+\bibitem{turolla2002} F. A. Turolla, ``Política de saneamento básico no Brasil: discussão de uma agenda,'' Instituto de Pesquisa Econômica Aplicada (IPEA), Texto para Discussão 900, 2002.
+
+\bibitem{barcellos2009} C. Barcellos, A. M. V. Monteiro, C. Corvalán, H. C. Gurgel, M. S. Carvalho, P. Artaxo, S. Hacon, and V. Ragoni, ``Mudanças climáticas e ambientais e as doenças infecciosas: cenários e incertezas para o Brasil,'' \emph{Epidemiologia e Serviços de Saúde}, vol. 18, no. 3, pp. 285-304, 2009. [Online]. Available: \url{https://doi.org/10.5123/S1679-49742009000300011}
+
+\bibitem{heller1997} L. Heller, \emph{Saneamento e saúde}. Brasília: Organização Pan-Americana da Saúde (OPAS/OMS), 1997.
+
+\bibitem{nahas2019} M. I. P. Nahas, A. S. A. d. Moura, R. C. d. Carvalho, and L. Heller, ``Desigualdade e discriminação no acesso à água e ao esgotamento sanitário na região metropolitana de Belo Horizonte, Minas Gerais, Brasil,'' \emph{Cadernos de Saúde Pública}, vol. 35, no. 4, p. e00100818, 2019. [Online]. Available: \url{https://doi.org/10.1590/0102-311X00100818}
+
+\bibitem{kowarick1979} L. Kowarick, \emph{A espoliação urbana}. Rio de Janeiro: Paz e Terra, 1979.
+
+\bibitem{britto2020} A. L. N. d. P. Britto and S. Quintslr, ``Políticas e programas para esgotamento sanitário na metrópole do Rio de Janeiro: um olhar na perspectiva das desigualdades ambientais,'' \emph{Cadernos Metrópole}, vol. 22, no. 48, pp. 435-456, 2020. [Online]. Available: \url{https://doi.org/10.1590/2236-9996.2020-4805}
+
+\bibitem{paz2021} M. G. A. d. Paz, A. P. Fracalanza, E. M. Alves, and F. J. R. d. Silva, ``Os conflitos das políticas da água e do esgotamento sanitário: que universalização buscamos?'' \emph{Estudos Avançados}, vol. 35, no. 102, pp. 193-208, 2021. [Online]. Available: \url{https://doi.org/10.1590/s0103-4014.2021.35102.012}
+
+\bibitem{massa2020} K. H. C. Massa and A. D. P. Chiavegatto Filho, ``Saneamento básico e saúde autoavaliada nas capitais brasileiras: uma análise multinível,'' \emph{Revista Brasileira de Epidemiologia}, vol. 23, p. e200050, 2020. [Online]. Available: \url{https://doi.org/10.1590/1980-549720200050}
+
+\bibitem{ibge2022} Instituto Brasileiro de Geografia e Estatística, ``Censo Demográfico 2022: características dos domicílios: resultados do universo,'' IBGE, Rio de Janeiro, Tech. Rep., 2024. [Online]. Available: \url{https://www.ibge.gov.br/estatisticas/sociais/populacao/22827-censo-demografico-2022.html?edicao=39224}
+
+\bibitem{nelder1972} J. A. Nelder and R. W. M. Wedderburn, ``Generalized linear models,'' \emph{Journal of the Royal Statistical Society: Series A (General)}, vol. 135, no. 3, pp. 370-384, 1972. [Online]. Available: \url{https://doi.org/10.2307/2344614}
+
+\bibitem{mccullagh1989} P. McCullagh and J. A. Nelder, \emph{Generalized Linear Models}, 2nd ed. London: Chapman and Hall, 1989.
+
+\bibitem{cameron2013} A. C. Cameron and P. K. Trivedi, \emph{Regression Analysis of Count Data}, 2nd ed. Cambridge: Cambridge University Press, 2013.
+
+\bibitem{dobson2018} A. J. Dobson and A. G. Barnett, \emph{An Introduction to Generalized Linear Models}, 4th ed. Boca Raton: CRC Press, 2018.
+
+\bibitem{xavier2026} R. L. Xavier, P. K. B. Forcel, E. L. Miyasaka, D. d. O. Martins, and D. B. Menezes, ``Caracterização das desigualdades de saneamento básico entre áreas urbanas e rurais de Itirapina, São Paulo, Brasil,'' \emph{Procesos Urbanos}, vol. 13, no. 2, 2026. [Online]. Available: \url{https://doi.org/10.21892/2422085X.823}
+
+\bibitem{saiani2013} C. C. S. Saiani, R. Toneto Junior, and J. Dourado, ``Desigualdade de acesso a serviços de saneamento ambiental nos municípios brasileiros: evidências de uma curva de Kuznets e de uma seletividade hierárquica das políticas?'' \emph{Nova Economia}, vol. 23, no. 3, pp. 657-692, 2013. [Online]. Available: \url{https://doi.org/10.1590/S0103-63512013000300006}
+
+\bibitem{paula2013} G. A. Paula, \emph{Modelos de regressão: com apoio computacional}, 2nd ed. São Paulo: Instituto de Matemática e Estatística, Universidade de São Paulo, 2013.
+
+\end{thebibliography}
+
+\end{document}

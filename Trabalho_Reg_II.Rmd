@@ -1,0 +1,1188 @@
+---
+title: "Precariedade sanitária nos municípios urbanos do Estado de São Paulo"
+subtitle: "SME0823 Modelos de Regressão e Aprendizado Supervisionado II: modelagem GLM do esgotamento inadequado"
+author: "Lina Sun Young Park"
+date: "`r format(Sys.Date(), '%d/%m/%Y')`"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    number_sections: true
+    code_folding: show
+    theme: flatly
+    df_print: kable
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE,
+  fig.align = "center",
+  fig.width = 9,
+  fig.height = 5.5,
+  dpi = 120
+)
+```
+
+```{r instalar-pacotes, eval = FALSE}
+# Rodar apenas uma vez, se algum pacote estiver faltando
+pacotes <- c(
+  "readxl", "MASS", "AER", "moments", "knitr", "corrplot", "car",
+  "dplyr", "ggplot2", "scales", "patchwork", "glmmTMB", "DHARMa",
+  "geobr", "sf"
+)
+faltando <- pacotes[!sapply(pacotes, requireNamespace, quietly = TRUE)]
+if (length(faltando) > 0) install.packages(faltando)
+```
+
+```{r pacotes}
+library(readxl)
+library(MASS)
+library(AER)        # dispersiontest()
+library(moments)    # skewness()
+library(knitr)
+library(corrplot)
+library(car)        # vif()
+library(dplyr)
+library(ggplot2)
+library(scales)
+library(patchwork)
+library(glmmTMB)
+library(DHARMa)
+library(sf)        # mapas (geom_sf)
+
+# Formatação de números no padrão brasileiro para o texto
+fmt <- function(x, d = 2) {
+  format(round(x, d), nsmall = d, big.mark = ".", decimal.mark = ",")
+}
+
+fmt_p <- function(p) {
+  ifelse(p < 0.001, "< 0,001", format(round(p, 3), nsmall = 3, decimal.mark = ","))
+}
+```
+
+# Importação e preparação
+
+A análise modela a contagem de domicílios particulares permanentes (DPP) com esgotamento sanitário inadequado nos 347 municípios urbanos do Estado de São Paulo, a partir do Censo Demográfico de 2022.
+
+```{r leitura}
+# Caminho relativo à raiz do projeto
+arquivo <- "data/BASE2022_1.xlsx"
+dados <- read_excel(arquivo)
+
+dim(dados)
+```
+
+## Variáveis do modelo
+
+Além das três covariáveis do relatório anterior, foram incluídas três novas variáveis de infraestrutura urbana e de ocupação domiciliar. Todas estão disponíveis diretamente na base:
+
+| Variável | Definição | Escala |
+|:--|:--|:--|
+| `EsgotoInadequado` | DPP com esgotamento inadequado (resposta) | Contagem |
+| `DPP` | Total de domicílios particulares permanentes (exposição) | Contagem |
+| `AbastecimentoAgua` | Abastecimento de água inadequado / DPP | Proporção |
+| `DestinoLixo` | Destino inadequado do lixo / DPP | Proporção |
+| `MedianaSM` | Rendimento nominal mediano domiciliar / SM de 2022 (R$ 1.212) | Salários mínimos |
+| `semPavimentacao` | DPP em via não pavimentada / DPP | Proporção |
+| `semCalcada` | DPP em face de quadra sem calçada / DPP | Proporção |
+| `densidade` | Moradores / DPP | Moradores por domicílio |
+
+```{r conferir-construcao}
+# Conferência: as proporções novas foram construídas a partir das contagens da base
+c(
+  semPavimentacao = max(abs(dados$`Via não pavimentada` / dados$DPP - dados$semPavimentacao)),
+  semCalcada      = max(abs(dados$`sem calçada` / dados$DPP - dados$semCalcada)),
+  densidade       = max(abs(dados$Moradores / dados$DPP - dados$densidade))
+)
+```
+
+As diferenças nulas confirmam que `densidade` corresponde ao número médio de moradores por domicílio particular permanente, e não a habitantes por km². Essa leitura orienta a interpretação do coeficiente mais adiante.
+
+```{r definicoes}
+# Proporção observada de esgotamento inadequado (usada nos gráficos e nas métricas)
+dados$EsgotoProp <- dados$EsgotoInadequado / dados$DPP
+
+# Covariáveis do modelo completo
+covs <- c(
+  "AbastecimentoAgua", "DestinoLixo", "MedianaSM",
+  "semPavimentacao", "semCalcada", "densidade"
+)
+
+# Covariáveis do relatório anterior (para comparação)
+covs_anteriores <- c("AbastecimentoAgua", "DestinoLixo", "MedianaSM")
+
+rotulos <- c(
+  AbastecimentoAgua = "Abastecimento de água inadequado",
+  DestinoLixo       = "Destino inadequado do lixo",
+  MedianaSM         = "Rendimento mediano (SM)",
+  semPavimentacao   = "Sem pavimentação",
+  semCalcada        = "Sem calçada",
+  densidade         = "Moradores por domicílio"
+)
+
+# Fórmulas usadas ao longo do documento
+rhs <- paste(covs, collapse = " + ")
+
+f_contagem <- as.formula(
+  paste("EsgotoInadequado ~", rhs, "+ offset(log(DPP))")
+)
+
+f_binom <- as.formula(
+  paste("cbind(EsgotoInadequado, DPP - EsgotoInadequado) ~", rhs)
+)
+
+f_binom_quad <- update(f_binom, . ~ . + I(AbastecimentoAgua^2))
+
+f_binom_quad_anterior <- cbind(EsgotoInadequado, DPP - EsgotoInadequado) ~
+  AbastecimentoAgua + I(AbastecimentoAgua^2) + DestinoLixo + MedianaSM
+
+f_contagem
+f_binom_quad
+```
+
+```{r top15, fig.height = 5.5}
+top15 <- dados %>%
+  arrange(desc(EsgotoProp)) %>%
+  slice_head(n = 15) %>%
+  mutate(
+    Percentual = EsgotoProp * 100,
+    NM_MUN = reorder(NM_MUN, Percentual)
+  )
+
+ggplot(top15, aes(x = Percentual, y = NM_MUN)) +
+  geom_col(fill = "#136F75", width = 0.7, alpha = 0.92) +
+  geom_text(
+    aes(label = paste0(fmt(Percentual, 1), "%")),
+    hjust = -0.15, size = 3.3, color = "black"
+  ) +
+  scale_x_continuous(
+    labels = function(x) paste0(format(x, big.mark = ".", decimal.mark = ","), "%"),
+    expand = expansion(mult = c(0, 0.14))
+  ) +
+  labs(
+    title = "Maiores proporções de esgoto inadequado",
+    subtitle = "Top 15 municípios com maior percentual de domicílios inadequados",
+    x = "DPP com esgoto inadequado (%)",
+    y = NULL
+  ) +
+  theme_minimal(base_size = 11.5) +
+  theme(
+    plot.background = element_rect(fill = "white", color = NA),
+    panel.grid.minor = element_blank(),
+    panel.grid.major.y = element_blank(),
+    plot.title = element_text(face = "bold", size = 12.5),
+    plot.subtitle = element_text(color = "gray35", size = 10),
+    axis.text.y = element_text(color = "black", size = 10)
+  )
+```
+
+# Análise exploratória
+
+## Estatísticas descritivas
+
+```{r descritivas}
+estat <- dados[, c("DPP", "EsgotoInadequado", "EsgotoProp", covs)] |>
+  sapply(function(x) c(
+    Média = mean(x),
+    Mediana = median(x),
+    Variância = var(x),
+    Desvio_Padrão = sd(x),
+    Mínimo = min(x),
+    Máximo = max(x),
+    Assimetria = skewness(x)
+  ))
+
+kable(t(estat), digits = 5, format.args = list(decimal.mark = ",", big.mark = "."))
+```
+
+A média da contagem de esgoto inadequado é `r fmt(mean(dados$EsgotoInadequado) / median(dados$EsgotoInadequado), 1)` vezes a mediana, e a variância é muito superior à média. A distribuição é fortemente assimétrica à direita, o que já antecipa superdispersão em relação ao Poisson.
+
+Entre as novas covariáveis, `semPavimentacao` e `semCalcada` também apresentam forte assimetria à direita, com a maioria dos municípios perto de zero. Já `densidade` varia pouco (de `r fmt(min(dados$densidade))` a `r fmt(max(dados$densidade))` moradores por domicílio), por isso seu efeito é interpretado em incrementos de 0,1 morador.
+
+## Variável resposta
+
+```{r resposta-dist, fig.height = 4.5}
+tema_base <- theme_minimal(base_size = 12) +
+  theme(
+    plot.background = element_rect(fill = "white", color = NA),
+    panel.grid.minor = element_blank(),
+    panel.grid.major.x = element_blank(),
+    plot.title = element_text(face = "bold", size = 12)
+  )
+
+hist_resp <- function(var, titulo, eixo_x) {
+  ggplot(dados, aes(x = .data[[var]])) +
+    geom_histogram(bins = 30, fill = "#136F75", color = "white", alpha = 0.9) +
+    scale_x_continuous(labels = label_number(big.mark = ".", decimal.mark = ",")) +
+    scale_y_continuous(expand = expansion(mult = c(0, 0.08))) +
+    labs(title = titulo, subtitle = "Histograma de frequências", x = eixo_x, y = "Frequência") +
+    tema_base
+}
+
+box_resp <- function(var, subtitulo, eixo_y) {
+  ggplot(dados, aes(x = "", y = .data[[var]])) +
+    geom_boxplot(
+      width = 0.35, fill = "#1B9E77", color = "#0F3D3E", alpha = 0.85,
+      outlier.color = "#D95F02", outlier.alpha = 0.65, outlier.size = 2
+    ) +
+    scale_y_continuous(labels = label_number(big.mark = ".", decimal.mark = ",")) +
+    labs(title = "Dispersão e valores extremos", subtitle = subtitulo, x = NULL, y = eixo_y) +
+    tema_base
+}
+
+hist_resp("EsgotoInadequado", "Distribuição de esgoto inadequado", "Esgoto inadequado (contagem)") +
+  box_resp("EsgotoInadequado", "Boxplot da contagem", "Esgoto inadequado (contagem)")
+
+hist_resp("EsgotoProp", "Distribuição da proporção de esgoto inadequado", "Esgoto inadequado (proporção)") +
+  box_resp("EsgotoProp", "Boxplot da proporção", "Esgoto inadequado (proporção)")
+```
+
+Municípios com maior contagem e maior proporção de esgoto inadequado:
+
+```{r resposta-top}
+dados[order(dados$EsgotoInadequado, decreasing = TRUE),
+      c("NM_MUN", "DPP", "EsgotoInadequado", "EsgotoProp")][1:10, ]
+
+dados[order(dados$EsgotoProp, decreasing = TRUE),
+      c("NM_MUN", "DPP", "EsgotoInadequado", "EsgotoProp")][1:10, ]
+```
+
+Por contagem, São Paulo parece um outlier, mas isso não implica uma situação proporcionalmente extrema. O tamanho do município tem papel central na distribuição da contagem.
+
+## Tamanho do município e esgotamento inadequado
+
+```{r dpp-esgoto, fig.height = 4.5}
+op <- par(mfrow = c(1, 3), mar = c(5, 5, 3, 1))
+
+plot(dados$DPP, dados$EsgotoInadequado,
+     main = "DPP x Esgoto inadequado", xlab = "DPP",
+     ylab = "Esgoto inadequado (contagem)", pch = 19, col = alpha("blue", 0.4))
+
+plot(dados$DPP, dados$EsgotoProp,
+     main = "DPP x proporção", xlab = "DPP",
+     ylab = "Esgoto inadequado / DPP", pch = 19, col = alpha("blue", 0.4))
+
+plot(dados$DPP, dados$EsgotoInadequado + 1, log = "xy",
+     main = "DPP x Esgoto inadequado (log-log)", xlab = "DPP (log)",
+     ylab = "Esgoto inadequado + 1 (log)", pch = 19, col = alpha("blue", 0.4))
+
+par(op)
+```
+
+Na escala log-log a relação positiva entre DPP e esgoto inadequado fica clara, o que reforça o uso de `log(DPP)` como termo de exposição (offset) nos modelos de contagem e do total `DPP` nos modelos binomiais.
+
+## Covariáveis
+
+```{r covs-hist, fig.height = 7}
+criar_hist <- function(var, n_bins = 30, cor = "#C85A7C") {
+  ggplot(dados, aes(x = .data[[var]])) +
+    geom_histogram(bins = n_bins, fill = cor, color = "white", alpha = 0.9) +
+    scale_x_continuous(labels = label_number(big.mark = ".", decimal.mark = ",")) +
+    scale_y_continuous(expand = expansion(mult = c(0, 0.08))) +
+    labs(title = rotulos[[var]], x = NULL, y = "Frequência") +
+    theme_minimal(base_size = 10.5) +
+    theme(
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.grid.minor = element_blank(),
+      panel.grid.major.x = element_blank(),
+      plot.title = element_text(face = "bold", size = 10.5)
+    )
+}
+
+wrap_plots(lapply(covs, criar_hist), ncol = 3)
+```
+
+```{r covs-box, fig.height = 7}
+criar_box <- function(var, cor = "#C85A7C", borda = "#6E2B41") {
+  ggplot(dados, aes(x = "", y = .data[[var]])) +
+    geom_boxplot(
+      width = 0.35, fill = cor, color = borda, alpha = 0.85,
+      outlier.color = "#D95F02", outlier.alpha = 0.65, outlier.size = 2
+    ) +
+    scale_y_continuous(labels = label_number(big.mark = ".", decimal.mark = ",")) +
+    labs(title = rotulos[[var]], x = NULL, y = NULL) +
+    theme_minimal(base_size = 10.5) +
+    theme(
+      plot.background = element_rect(fill = "white", color = NA),
+      panel.grid.minor = element_blank(),
+      panel.grid.major.x = element_blank(),
+      plot.title = element_text(face = "bold", size = 10.5)
+    )
+}
+
+wrap_plots(lapply(covs, criar_box), ncol = 3)
+```
+
+```{r covs-assimetria}
+data.frame(
+  Variavel = covs,
+  Assimetria = sapply(dados[covs], skewness)
+) |> kable(digits = 3, row.names = FALSE)
+```
+
+Os valores extremos não foram tratados a priori como erros, pois podem representar características reais dos municípios.
+
+## Covariáveis x esgotamento inadequado
+
+```{r covs-disp, fig.height = 7}
+dispersao <- function(var) {
+  ggplot(dados, aes(x = .data[[var]], y = EsgotoProp)) +
+    geom_point(color = "steelblue4", alpha = 0.4, size = 1.6) +
+    geom_smooth(method = "loess", se = FALSE, color = "red3", linewidth = 0.8, span = 0.8) +
+    labs(title = rotulos[[var]], x = NULL, y = "Esgoto inadequado (prop.)") +
+    theme_minimal(base_size = 10.5) +
+    theme(plot.title = element_text(face = "bold", size = 10.5))
+}
+
+wrap_plots(lapply(covs, dispersao), ncol = 3)
+```
+
+As curvas suavizadas são apenas descritivas e não controlam pelas demais covariáveis.
+
+## Correlações
+
+```{r correlacoes, fig.width = 10, fig.height = 5.5}
+vars_cor <- c("EsgotoProp", covs)
+
+cor_pearson  <- cor(dados[, vars_cor], method = "pearson")
+cor_spearman <- cor(dados[, vars_cor], method = "spearman")
+
+op <- par(mfrow = c(1, 2))
+corrplot(cor_pearson, method = "color", type = "upper", addCoef.col = "black",
+         number.cex = 0.7, tl.col = "black", tl.srt = 45, title = "Pearson",
+         mar = c(0, 0, 2, 0))
+corrplot(cor_spearman, method = "color", type = "upper", addCoef.col = "black",
+         number.cex = 0.7, tl.col = "black", tl.srt = 45, title = "Spearman",
+         mar = c(0, 0, 2, 0))
+par(op)
+```
+
+Pela assimetria das variáveis, a correlação de Spearman é a mais útil para a leitura exploratória:
+
+- `semCalcada` (ρ = `r fmt(cor_spearman["EsgotoProp", "semCalcada"])`) e `semPavimentacao` (ρ = `r fmt(cor_spearman["EsgotoProp", "semPavimentacao"])`) apresentam as maiores correlações positivas com a proporção de esgoto inadequado, acima das três covariáveis do relatório anterior.
+- O rendimento mediano mantém associação negativa (ρ = `r fmt(cor_spearman["EsgotoProp", "MedianaSM"])`).
+- A densidade domiciliar tem associação positiva fraca (ρ = `r fmt(cor_spearman["EsgotoProp", "densidade"])`).
+- Entre as covariáveis, `semPavimentacao` e `semCalcada` são fortemente correlacionadas entre si (ρ = `r fmt(cor_spearman["semPavimentacao", "semCalcada"])`), o que exige atenção à multicolinearidade.
+
+## Multicolinearidade
+
+```{r vif}
+modelo_vif <- lm(as.formula(paste("EsgotoProp ~", rhs)), data = dados)
+vifs <- car::vif(modelo_vif)
+kable(data.frame(Variavel = names(vifs), VIF = vifs), digits = 3, row.names = FALSE)
+```
+
+Todos os VIF ficam abaixo de 5, valor de referência usual. Os maiores são justamente os de `semCalcada` (`r fmt(vifs["semCalcada"])`) e `semPavimentacao` (`r fmt(vifs["semPavimentacao"])`), coerente com a correlação entre as duas. Não há multicolinearidade grave, mas os coeficientes dessas duas variáveis devem ser interpretados conjuntamente.
+
+# Modelos de contagem e Binomial
+
+## Poisson
+
+```{r poisson}
+modelo_pois <- glm(f_contagem, family = poisson(link = "log"), data = dados)
+summary(modelo_pois)
+dispersiontest(modelo_pois)
+
+dispersao_pois <- sum(residuals(modelo_pois, type = "pearson")^2) / df.residual(modelo_pois)
+```
+
+A dispersão de Pearson do Poisson é `r fmt(dispersao_pois)`, muito acima do valor 1 esperado sob o modelo. A variabilidade dos dados é muito maior do que a estrutura de variância do Poisson comporta.
+
+## Quasi-Poisson
+
+```{r quasipoisson}
+modelo_quasi <- glm(f_contagem, family = quasipoisson(link = "log"), data = dados)
+summary(modelo_quasi)
+```
+
+O Quasi-Poisson corrige os erros-padrão pela superdispersão, mas mantém as mesmas estimativas pontuais e os mesmos valores ajustados do Poisson.
+
+## Binomial Negativa
+
+```{r bn}
+modelo_bn <- glm.nb(f_contagem, data = dados)
+summary(modelo_bn)
+
+dispersao_bn <- sum(residuals(modelo_bn, type = "pearson")^2) / df.residual(modelo_bn)
+```
+
+A dispersão de Pearson da Binomial Negativa é `r fmt(dispersao_bn)`, próxima de 1, indicando que a distribuição acomoda boa parte da variabilidade adicional.
+
+Taxas esperadas (razões de taxas) para incrementos interpretáveis de cada covariável:
+
+```{r bn-rr}
+incrementos <- c(
+  AbastecimentoAgua = 0.01, DestinoLixo = 0.01, MedianaSM = 1,
+  semPavimentacao = 0.01, semCalcada = 0.01, densidade = 0.1
+)
+descr_incr <- c(
+  AbastecimentoAgua = "+1 p.p.", DestinoLixo = "+1 p.p.", MedianaSM = "+1 SM",
+  semPavimentacao = "+1 p.p.", semCalcada = "+1 p.p.", densidade = "+0,1 morador"
+)
+
+b_bn <- coef(modelo_bn)[covs]
+p_bn <- summary(modelo_bn)$coefficients[covs, "Pr(>|z|)"]
+
+data.frame(
+  Variavel = covs,
+  Incremento = descr_incr[covs],
+  Coeficiente = b_bn,
+  Razao_taxas = exp(b_bn * incrementos[covs]),
+  Valor_p = p_bn
+) |> kable(digits = 4, row.names = FALSE)
+```
+
+## Binomial
+
+```{r binomial}
+modelo_bin <- glm(f_binom, family = binomial(link = "logit"), data = dados)
+summary(modelo_bin)
+
+dispersao_bin <- sum(residuals(modelo_bin, type = "pearson")^2) / df.residual(modelo_bin)
+```
+
+A dispersão de Pearson da Binomial é `r fmt(dispersao_bin)`. Como no Poisson, a estrutura de variância é insuficiente, o que explica os erros-padrão muito pequenos e os valores-p todos abaixo de 0,001.
+
+## Comparação inicial
+
+```{r tabela-iniciais}
+data.frame(
+  Modelo = c("Poisson", "Quasi-Poisson", "Binomial", "Binomial Negativa"),
+  Dispersao_Pearson = c(dispersao_pois, dispersao_pois, dispersao_bin, dispersao_bn),
+  AIC = c(AIC(modelo_pois), NA, AIC(modelo_bin), AIC(modelo_bn)),
+  BIC = c(BIC(modelo_pois), NA, BIC(modelo_bin), BIC(modelo_bn))
+) |> kable(digits = 2, row.names = FALSE, format.args = list(decimal.mark = ",", big.mark = "."))
+```
+
+```{r residuos-pois-bn, fig.height = 5}
+op <- par(mfrow = c(1, 2), mar = c(5, 5, 4, 1))
+
+plot(fitted(modelo_pois), residuals(modelo_pois, type = "pearson"), log = "x",
+     pch = 16, col = adjustcolor("steelblue4", alpha.f = 0.55),
+     xlab = "Contagem ajustada (escala log)", ylab = "Resíduo de Pearson", main = "(a) Poisson")
+abline(h = 0, lty = 2, col = "red3")
+
+plot(fitted(modelo_bn), residuals(modelo_bn, type = "pearson"), log = "x",
+     pch = 16, col = adjustcolor("steelblue4", alpha.f = 0.55),
+     xlab = "Contagem ajustada (escala log)", ylab = "Resíduo de Pearson",
+     main = "(b) Binomial Negativa")
+abline(h = 0, lty = 2, col = "red3")
+
+par(op)
+```
+
+## Diagnóstico da Binomial Negativa
+
+### Maiores resíduos de Pearson
+
+```{r bn-residuos}
+diagnostico_bn <- data.frame(
+  Municipio = dados$NM_MUN,
+  Observado = dados$EsgotoInadequado,
+  Previsto = fitted(modelo_bn),
+  Residuo_Pearson = residuals(modelo_bn, type = "pearson")
+)
+
+head(diagnostico_bn[order(-abs(diagnostico_bn$Residuo_Pearson)), ], 10) |>
+  kable(digits = 2, row.names = FALSE)
+```
+
+### Distância de Cook
+
+```{r bn-cook, fig.height = 4.5}
+cook_bn <- cooks.distance(modelo_bn)
+
+plot(cook_bn, type = "h", main = "Distância de Cook: Binomial Negativa",
+     xlab = "Índice da observação", ylab = "Distância de Cook")
+abline(h = 4 / nobs(modelo_bn), col = "red", lty = 2)
+
+indices_cook <- order(cook_bn, decreasing = TRUE)[1:10]
+
+data.frame(
+  Municipio = dados$NM_MUN[indices_cook],
+  DPP = dados$DPP[indices_cook],
+  EsgotoProp = dados$EsgotoProp[indices_cook],
+  dados[indices_cook, covs],
+  Cook = cook_bn[indices_cook]
+) |> kable(digits = 4, row.names = FALSE)
+```
+
+A linha tracejada marca a referência exploratória 4/n = `r fmt(4 / nobs(modelo_bn), 4)`.
+
+### Sensibilidade a Ilhabela e São Sebastião
+
+No relatório anterior, Ilhabela e São Sebastião foram os municípios mais influentes. A sensibilidade é reavaliada com as seis covariáveis.
+
+```{r bn-sensibilidade}
+municipios_sens <- c("Ilhabela", "São Sebastião")
+
+modelo_sem_ilhabela   <- glm.nb(f_contagem, data = subset(dados, NM_MUN != "Ilhabela"))
+modelo_sem_ssebastiao <- glm.nb(f_contagem, data = subset(dados, NM_MUN != "São Sebastião"))
+modelo_bn_sens        <- glm.nb(f_contagem, data = subset(dados, !NM_MUN %in% municipios_sens))
+
+data.frame(
+  Variavel = names(coef(modelo_bn)),
+  Original = coef(modelo_bn),
+  Sem_Ilhabela = coef(modelo_sem_ilhabela),
+  Sem_Sao_Sebastiao = coef(modelo_sem_ssebastiao),
+  Sem_Ambos = coef(modelo_bn_sens),
+  Variacao_pct = 100 * (coef(modelo_bn_sens) - coef(modelo_bn)) / abs(coef(modelo_bn))
+) |> kable(digits = 4, row.names = FALSE)
+```
+
+```{r bn-sens-texto, include = FALSE}
+var_agua_bn <- 100 * (coef(modelo_bn_sens)["AbastecimentoAgua"] - coef(modelo_bn)["AbastecimentoAgua"]) /
+  abs(coef(modelo_bn)["AbastecimentoAgua"])
+```
+
+O coeficiente da água na Binomial Negativa continua muito sensível aos dois municípios: varia `r fmt(var_agua_bn, 1)`% quando ambos são retirados. Os sinais dos demais coeficientes se mantêm.
+
+### Previsões acima do total de domicílios
+
+```{r bn-limite}
+dados$previsto_bn <- predict(modelo_bn, type = "response")
+dados$prop_prevista_bn <- dados$previsto_bn / dados$DPP
+
+n_acima <- sum(dados$previsto_bn > dados$DPP)
+
+dados[dados$prop_prevista_bn > 1,
+      c("NM_MUN", "DPP", "EsgotoInadequado", "EsgotoProp", "previsto_bn", "prop_prevista_bn")]
+```
+
+Com as seis covariáveis, a Binomial Negativa ainda produz `r n_acima` `r ifelse(n_acima == 1, "previsão superior", "previsões superiores")` ao número total de DPP (maior proporção prevista: `r fmt(100 * max(dados$prop_prevista_bn), 1)`%). Como a resposta é limitada por `DPP`, essa é uma limitação estrutural do modelo para esta aplicação, o que motiva a Beta-Binomial.
+
+# Beta-Binomial
+
+## Especificação aditiva
+
+```{r bb}
+modelo_bb <- glmmTMB(f_binom, family = betabinomial(link = "logit"), data = dados)
+summary(modelo_bb)
+```
+
+Na Beta-Binomial, com $n_i = DPP_i$,
+
+$$
+\operatorname{Var}(Y_i \mid X_i) = n_i p_i (1 - p_i) \frac{n_i + \phi}{1 + \phi},
+$$
+
+em que $\phi$ é o parâmetro de dispersão estimado (`r fmt(sigma(modelo_bb))`). Ele não é uma dispersão de Pearson: representa a heterogeneidade adicional em relação à Binomial simples.
+
+## Resíduos simulados (DHARMa)
+
+```{r dharma-bb-bn, fig.height = 5}
+set.seed(5)
+residuos_bb <- simulateResiduals(modelo_bb, n = 1000)
+plot(residuos_bb)
+
+set.seed(5)
+residuos_bn <- simulateResiduals(modelo_bn, n = 1000)
+plot(residuos_bn)
+```
+
+## Relação entre água e esgotamento
+
+```{r lowess-agua, fig.height = 4.5}
+plot(dados$AbastecimentoAgua * 100, dados$EsgotoProp * 100,
+     pch = 19, col = rgb(0.2, 0.4, 0.7, 0.4),
+     xlab = "Abastecimento de água inadequado (%)", ylab = "Esgotamento inadequado (%)",
+     main = "Relação entre água e esgotamento")
+lines(lowess(dados$AbastecimentoAgua * 100, dados$EsgotoProp * 100, f = 0.7),
+      col = "red", lwd = 2)
+```
+
+A maior parte dos municípios está concentrada perto de zero. Como no relatório anterior, investiga-se um termo quadrático para a água.
+
+## Especificação quadrática
+
+```{r bb-quad}
+modelo_bb_quad <- glmmTMB(f_binom_quad, family = betabinomial(link = "logit"), data = dados)
+summary(modelo_bb_quad)
+
+b_agua  <- fixef(modelo_bb_quad)$cond["AbastecimentoAgua"]
+b_agua2 <- fixef(modelo_bb_quad)$cond["I(AbastecimentoAgua^2)"]
+x_max   <- -b_agua / (2 * b_agua2)
+```
+
+O ponto de máximo da curva na escala logito é
+
+$$
+x^* = -\frac{\hat\beta_1}{2\hat\beta_2} = -\frac{`r fmt(b_agua, 4)`}{2(`r fmt(b_agua2, 4)`)} \approx `r fmt(x_max, 4)`,
+$$
+
+ou seja, cerca de `r fmt(100 * x_max)`% de abastecimento de água inadequado, mantidas as demais covariáveis constantes.
+
+```{r lrt-aditiva-quad}
+lrt_quad <- anova(modelo_bb, modelo_bb_quad)
+lrt_quad
+```
+
+O teste da razão de verossimilhanças favorece o termo quadrático (estatística `r fmt(lrt_quad$Chisq[2])`, 1 g.l., valor-p `r fmt_p(lrt_quad[["Pr(>Chisq)"]][2])`). O AIC cai de `r fmt(AIC(modelo_bb))` para `r fmt(AIC(modelo_bb_quad))`.
+
+## Diagnóstico comparado
+
+```{r dharma-aditiva-quad, fig.width = 11, fig.height = 5}
+set.seed(5)
+sim_aditiva <- simulateResiduals(modelo_bb, n = 1000, plot = FALSE)
+sim_quadratica <- simulateResiduals(modelo_bb_quad, n = 1000, plot = FALSE)
+
+op <- par(mfrow = c(1, 2), mar = c(5, 5, 3, 1))
+plotResiduals(sim_aditiva, form = predict(modelo_bb, type = "response"), rank = FALSE,
+              main = "(a) Beta-Binomial aditiva", xlab = "Proporção ajustada", ylab = "Resíduo simulado")
+plotResiduals(sim_quadratica, form = predict(modelo_bb_quad, type = "response"), rank = FALSE,
+              main = "(b) Beta-Binomial quadrática", xlab = "Proporção ajustada", ylab = "Resíduo simulado")
+par(op)
+```
+
+```{r dharma-tabela}
+extrair_testes <- function(simulacao) {
+  c(
+    KS_uniformidade = testUniformity(simulacao, plot = FALSE)$p.value,
+    Dispersao = testDispersion(simulacao, plot = FALSE)$p.value,
+    Outliers = testOutliers(simulacao, plot = FALSE)$p.value,
+    Quantis = testQuantiles(simulacao, plot = FALSE)$p.value
+  )
+}
+
+tabela_diagnosticos <- rbind(
+  BB_aditiva = extrair_testes(sim_aditiva),
+  BB_quadratica = extrair_testes(sim_quadratica)
+)
+
+kable(tabela_diagnosticos, digits = 4)
+```
+
+Com as seis covariáveis, o teste KS de uniformidade não é significativo a 5% em nenhuma das duas especificações (valor-p de `r fmt(tabela_diagnosticos["BB_aditiva", "KS_uniformidade"], 3)` na aditiva e `r fmt(tabela_diagnosticos["BB_quadratica", "KS_uniformidade"], 3)` na quadrática). No relatório anterior, com três covariáveis, ambos eram significativos. Os testes de dispersão e de outliers também não indicam problemas.
+
+O teste combinado dos quantis condicionais, por outro lado, é significativo nas duas especificações (valor-p `r fmt_p(tabela_diagnosticos["BB_aditiva", "Quantis"])` e `r fmt_p(tabela_diagnosticos["BB_quadratica", "Quantis"])`). As curvas vermelhas da figura mostram resíduos abaixo do esperado nas menores proporções ajustadas e acima do esperado na faixa intermediária (cerca de 10% a 15%). Ou seja, o modelo tende a superestimar municípios de baixa inadequação e a subestimar os de inadequação intermediária, um padrão sistemático que ainda não é capturado.
+
+# Comparação com o modelo anterior (3 covariáveis)
+
+O modelo final do relatório anterior era a Beta-Binomial quadrática com água, lixo e rendimento. Como ele é encaixado no modelo atual, a contribuição conjunta das três novas variáveis pode ser testada pela razão de verossimilhanças.
+
+```{r comparacao-anterior}
+modelo_bb_quad_anterior <- glmmTMB(
+  f_binom_quad_anterior, family = betabinomial(link = "logit"), data = dados
+)
+
+lrt_novas <- anova(modelo_bb_quad_anterior, modelo_bb_quad)
+lrt_novas
+
+set.seed(5)
+sim_anterior <- simulateResiduals(modelo_bb_quad_anterior, n = 1000, plot = FALSE)
+
+rbind(
+  BB_quad_3_covariaveis = extrair_testes(sim_anterior),
+  BB_quad_6_covariaveis = tabela_diagnosticos["BB_quadratica", ]
+) |> kable(digits = 4)
+```
+
+A inclusão de `semPavimentacao`, `semCalcada` e `densidade` reduz o AIC de `r fmt(AIC(modelo_bb_quad_anterior))` para `r fmt(AIC(modelo_bb_quad))` e o BIC de `r fmt(BIC(modelo_bb_quad_anterior))` para `r fmt(BIC(modelo_bb_quad))`, com estatística de `r fmt(lrt_novas$Chisq[2])` em 3 g.l. (valor-p `r fmt_p(lrt_novas[["Pr(>Chisq)"]][2])`).
+
+# Validação cruzada (5 folds)
+
+Os mesmos folds são usados para todos os modelos. Cada município recebe uma única previsão fora da amostra, e as métricas globais são calculadas sobre essas previsões.
+
+```{r folds}
+set.seed(5)
+K <- 5
+folds <- sample(rep(1:K, length.out = nrow(dados)))
+table(folds)
+```
+
+```{r cv}
+# Retorna a proporção prevista fora da amostra para cada município
+cv_oof <- function(ajustar, prever_prop) {
+  prev <- rep(NA_real_, nrow(dados))
+  for (k in 1:K) {
+    treino <- dados[folds != k, ]
+    teste  <- dados[folds == k, ]
+    modelo <- ajustar(treino)
+    prev[folds == k] <- prever_prop(modelo, teste)
+  }
+  prev
+}
+
+prever_bb <- function(m, nd) as.numeric(predict(m, newdata = nd, type = "response"))
+
+oof <- list(
+  "Binomial Negativa" = cv_oof(
+    function(d) glm.nb(f_contagem, data = d),
+    function(m, nd) predict(m, newdata = nd, type = "response") / nd$DPP
+  ),
+  "Beta-Binomial" = cv_oof(
+    function(d) glmmTMB(f_binom, family = betabinomial(link = "logit"), data = d),
+    prever_bb
+  ),
+  "BB quadrática" = cv_oof(
+    function(d) glmmTMB(f_binom_quad, family = betabinomial(link = "logit"), data = d),
+    prever_bb
+  ),
+  "BB quadrática (3 cov.)" = cv_oof(
+    function(d) glmmTMB(f_binom_quad_anterior, family = betabinomial(link = "logit"), data = d),
+    prever_bb
+  )
+)
+
+metricas <- function(prop_prev, idx = seq_len(nrow(dados))) {
+  obs  <- dados$EsgotoInadequado[idx]
+  pred <- prop_prev[idx] * dados$DPP[idx]
+  c(
+    MAE = mean(abs(obs - pred)),
+    RMSE = sqrt(mean((obs - pred)^2)),
+    MAE_prop_pp = 100 * mean(abs(dados$EsgotoProp[idx] - prop_prev[idx]))
+  )
+}
+
+resultados_cv <- do.call(rbind, lapply(names(oof), function(nome) {
+  do.call(rbind, lapply(1:K, function(k) {
+    data.frame(Fold = k, Modelo = nome, t(metricas(oof[[nome]], which(folds == k))))
+  }))
+}))
+
+resumo_cv <- do.call(rbind, lapply(names(oof), function(nome) {
+  data.frame(Modelo = nome, t(metricas(oof[[nome]])))
+}))
+
+kable(resumo_cv, digits = 2, row.names = FALSE, format.args = list(decimal.mark = ",", big.mark = "."))
+```
+
+MAE das proporções por fold (pontos percentuais):
+
+```{r cv-por-fold}
+tab_fold <- reshape(
+  resultados_cv[, c("Fold", "Modelo", "MAE_prop_pp")],
+  idvar = "Fold", timevar = "Modelo", direction = "wide"
+)
+names(tab_fold) <- sub("MAE_prop_pp.", "", names(tab_fold), fixed = TRUE)
+kable(tab_fold, digits = 2, row.names = FALSE)
+```
+
+```{r cv-grafico, fig.height = 5}
+modelos <- names(oof)
+cores <- c("steelblue4", "darkorange2", "gray40", "#C85A7C")
+simbolos <- c(16, 17, 15, 18)
+
+plot(1:K, rep(NA, K), xlim = c(1, K),
+     ylim = c(0, max(resultados_cv$MAE_prop_pp) * 1.15), xaxt = "n",
+     xlab = "Fold de validação", ylab = "MAE das proporções (p.p.)",
+     main = "Desempenho preditivo por fold")
+axis(1, at = 1:K)
+
+for (j in seq_along(modelos)) {
+  sub <- resultados_cv[resultados_cv$Modelo == modelos[j], ]
+  lines(sub$Fold, sub$MAE_prop_pp, type = "b", col = cores[j], pch = simbolos[j], lwd = 2.5)
+}
+
+legend("topright", legend = modelos, col = cores, pch = simbolos, lty = 1, lwd = 2.5, bty = "n")
+```
+
+```{r cv-resumo-texto, include = FALSE}
+mae_q6 <- resumo_cv$MAE_prop_pp[resumo_cv$Modelo == "BB quadrática"]
+mae_q3 <- resumo_cv$MAE_prop_pp[resumo_cv$Modelo == "BB quadrática (3 cov.)"]
+folds_melhor <- sum(
+  tab_fold[["BB quadrática"]] < tab_fold[["BB quadrática (3 cov.)"]]
+)
+```
+
+A Beta-Binomial quadrática com seis covariáveis apresenta MAE das proporções de `r fmt(mae_q6)` p.p., contra `r fmt(mae_q3)` p.p. do modelo anterior com três covariáveis, sendo melhor em `r folds_melhor` dos `r K` folds.
+
+# Interpretação do modelo final
+
+## Coeficientes, razões de chances e IC de 95%
+
+```{r ic-coef}
+est <- summary(modelo_bb_quad)$coefficients$cond
+
+tabela_ic <- data.frame(
+  Variavel = rownames(est),
+  Estimativa = est[, "Estimate"],
+  Erro_Padrao = est[, "Std. Error"],
+  IC_inferior = est[, "Estimate"] - 1.96 * est[, "Std. Error"],
+  IC_superior = est[, "Estimate"] + 1.96 * est[, "Std. Error"],
+  Valor_p = est[, "Pr(>|z|)"]
+)
+
+kable(tabela_ic, digits = 4, row.names = FALSE)
+```
+
+Para as covariáveis com termo apenas linear, a razão de chances é calculada para o incremento indicado. A água, por ter termo quadrático, é interpretada pelos cenários da seção seguinte.
+
+```{r or}
+lin <- setdiff(covs, "AbastecimentoAgua")
+b <- est[lin, "Estimate"]
+se <- est[lin, "Std. Error"]
+inc <- incrementos[lin]
+
+tabela_or <- data.frame(
+  Variavel = lin,
+  Incremento = descr_incr[lin],
+  OR = exp(b * inc),
+  OR_IC_inf = exp((b - 1.96 * se) * inc),
+  OR_IC_sup = exp((b + 1.96 * se) * inc),
+  Valor_p = est[lin, "Pr(>|z|)"]
+)
+
+kable(tabela_or, digits = 4, row.names = FALSE)
+
+or <- setNames(tabela_or$OR, tabela_or$Variavel)
+pv <- setNames(tabela_or$Valor_p, tabela_or$Variavel)
+```
+
+- **Destino inadequado do lixo:** +1 p.p. associado a OR de `r fmt(or["DestinoLixo"], 3)`, cerca de `r fmt(100 * (or["DestinoLixo"] - 1), 1)`% de aumento nas chances de esgotamento inadequado, mantidas as demais covariáveis.
+- **Rendimento mediano:** +1 SM associado a OR de `r fmt(or["MedianaSM"], 3)`, redução de cerca de `r fmt(100 * (1 - or["MedianaSM"]), 1)`% nas chances.
+- **Sem calçada:** +1 p.p. associado a OR de `r fmt(or["semCalcada"], 3)`, aumento de cerca de `r fmt(100 * (or["semCalcada"] - 1), 1)`% nas chances. É a nova variável com associação mais forte (valor-p `r fmt_p(pv["semCalcada"])`).
+- **Sem pavimentação:** +1 p.p. associado a OR de `r fmt(or["semPavimentacao"], 3)` (valor-p = `r fmt_p(pv["semPavimentacao"])`). O sinal negativo contrasta com a correlação bivariada positiva: como `semPavimentacao` e `semCalcada` são fortemente correlacionadas, o coeficiente representa o efeito de vias sem pavimentação *para um mesmo nível de ausência de calçada*, e não o efeito isolado da variável.
+- **Moradores por domicílio:** +0,1 morador associado a OR de `r fmt(or["densidade"], 3)` (valor-p = `r fmt_p(pv["densidade"])`), sem evidência estatística de associação ao nível de 5% após o controle pelas demais variáveis.
+
+## Proporções previstas em cenários
+
+As demais covariáveis são fixadas em suas medianas.
+
+```{r cenarios}
+cenario <- function(var, valores) {
+  nd <- as.data.frame(lapply(dados[covs], function(x) rep(median(x), length(valores))))
+  nd[[var]] <- valores
+  nd
+}
+
+prever_cenario <- function(var, valores) {
+  nd <- cenario(var, valores)
+  p <- predict(modelo_bb_quad, newdata = nd, type = "link", se.fit = TRUE)
+  data.frame(
+    Valor = valores,
+    Previsto_pct = 100 * plogis(p$fit),
+    IC_inf_pct = 100 * plogis(p$fit - 1.96 * p$se.fit),
+    IC_sup_pct = 100 * plogis(p$fit + 1.96 * p$se.fit)
+  )
+}
+
+lista_cenarios <- list(
+  AbastecimentoAgua = c(0, 0.005, 0.01, 0.02, 0.03),
+  DestinoLixo       = c(0, 0.01, 0.02, 0.05, 0.10),
+  MedianaSM         = c(1, 1.5, 2, 2.5, 3),
+  semPavimentacao   = c(0, 0.01, 0.05, 0.10, 0.20),
+  semCalcada        = c(0, 0.01, 0.05, 0.10, 0.20),
+  densidade         = c(2.5, 2.7, 2.9, 3.1, 3.3)
+)
+
+for (v in names(lista_cenarios)) {
+  print(kable(prever_cenario(v, lista_cenarios[[v]]), digits = 3,
+              caption = rotulos[[v]], row.names = FALSE))
+}
+```
+
+```{r cenarios-texto, include = FALSE}
+c_agua <- prever_cenario("AbastecimentoAgua", c(0, 0.01))
+c_calc <- prever_cenario("semCalcada", c(0, 0.10))
+```
+
+Por exemplo, a proporção prevista de esgotamento inadequado passa de `r fmt(c_agua$Previsto_pct[1])`% sem abastecimento inadequado para `r fmt(c_agua$Previsto_pct[2])`% com 1% de abastecimento inadequado. Para a ausência de calçada, passa de `r fmt(c_calc$Previsto_pct[1])`% (0%) para `r fmt(c_calc$Previsto_pct[2])`% (10%).
+
+## Curvas previstas com IC de 95%
+
+```{r curva-efeitos, fig.width = 10, fig.height = 4.5}
+curvas <- list(
+  list(var = "AbastecimentoAgua", max = 0.03,
+       titulo = "(a) Abastecimento de água inadequado",
+       eixo_x = "Abastecimento de água inadequado (%)"),
+  list(var = "semCalcada", max = 0.45,
+       titulo = "(b) Domicílios sem calçada",
+       eixo_x = "DPP sem calçada (%)")
+)
+
+op <- par(mfrow = c(1, 2), mar = c(4.5, 4.5, 3, 1))
+
+for (cv in curvas) {
+  grade <- prever_cenario(cv$var, seq(0, cv$max, length.out = 200))
+  x_obs <- dados[[cv$var]]
+
+  plot(100 * grade$Valor, grade$Previsto_pct, type = "n",
+       ylim = range(c(grade$IC_inf_pct, grade$IC_sup_pct)),
+       xlab = cv$eixo_x, ylab = "Esgotamento inadequado previsto (%)",
+       main = cv$titulo)
+  polygon(c(100 * grade$Valor, rev(100 * grade$Valor)),
+          c(grade$IC_inf_pct, rev(grade$IC_sup_pct)),
+          col = adjustcolor("lightblue", alpha.f = 0.5), border = NA)
+  lines(100 * grade$Valor, grade$Previsto_pct, col = "blue", lwd = 2)
+  rug(100 * x_obs[x_obs <= cv$max],
+      col = adjustcolor("gray30", alpha.f = 0.3), ticksize = 0.025)
+}
+
+par(op)
+```
+
+Nos dois painéis, as demais covariáveis ficam fixadas na mediana. As marcas no eixo x mostram onde estão os municípios observados, e o intervalo se alarga nas faixas com poucas observações: acima de 1% de água inadequada e acima de cerca de 20% de domicílios sem calçada.
+
+## Análise de sensibilidade
+
+```{r sens-quad}
+dados_sem2 <- subset(dados, !NM_MUN %in% municipios_sens)
+modelo_bb_quad_sem2 <- update(modelo_bb_quad, data = dados_sem2)
+
+coef_completo <- fixef(modelo_bb_quad)$cond
+coef_sem2 <- fixef(modelo_bb_quad_sem2)$cond
+
+tabela_sensibilidade <- data.frame(
+  Variavel = names(coef_completo),
+  Modelo_completo = as.numeric(coef_completo),
+  Sem_2_municipios = as.numeric(coef_sem2),
+  Mudanca_magnitude_pct = 100 * (abs(coef_sem2) / abs(coef_completo) - 1)
+)
+
+kable(tabela_sensibilidade, digits = 4, row.names = FALSE)
+
+x_max_sem2 <- -coef_sem2["AbastecimentoAgua"] / (2 * coef_sem2["I(AbastecimentoAgua^2)"])
+```
+
+```{r sens-curva, fig.height = 5.5}
+grade_sens <- cenario("AbastecimentoAgua", seq(0, max(dados$AbastecimentoAgua), length.out = 400))
+
+prev_completo <- 100 * predict(modelo_bb_quad, newdata = grade_sens, type = "response")
+prev_sem2 <- 100 * predict(modelo_bb_quad_sem2, newdata = grade_sens, type = "response")
+prev_sem2[grade_sens$AbastecimentoAgua > max(dados_sem2$AbastecimentoAgua)] <- NA
+
+agua_pct <- 100 * grade_sens$AbastecimentoAgua
+
+plot(agua_pct, prev_completo, type = "l", lwd = 3, col = "steelblue4",
+     ylim = range(c(prev_completo, prev_sem2), na.rm = TRUE),
+     xlab = "Abastecimento de água inadequado (%)", ylab = "Esgotamento inadequado previsto (%)",
+     main = "Análise de sensibilidade: Beta-Binomial quadrática")
+lines(agua_pct, prev_sem2, col = "darkorange2", lwd = 3, lty = 2)
+rug(100 * dados$AbastecimentoAgua, col = adjustcolor("gray30", alpha.f = 0.3), ticksize = 0.025)
+rug(100 * dados$AbastecimentoAgua[dados$NM_MUN %in% municipios_sens],
+    col = "darkorange2", lwd = 2, ticksize = 0.045)
+legend("topleft",
+       legend = c("Modelo completo (347 municípios)", "Sem Ilhabela e São Sebastião (345)"),
+       col = c("steelblue4", "darkorange2"), lty = c(1, 2), lwd = 3, bty = "n")
+```
+
+```{r sens-texto, include = FALSE}
+mud <- setNames(tabela_sensibilidade$Mudanca_magnitude_pct, tabela_sensibilidade$Variavel)
+```
+
+O máximo da curva passa de `r fmt(100 * x_max)`% no modelo completo para `r fmt(100 * x_max_sem2)`% sem os dois municípios, e o coeficiente quadrático muda `r fmt(mud["I(AbastecimentoAgua^2)"], 1)`% em magnitude. Como no relatório anterior, a curvatura da água depende parcialmente das observações extremas.
+
+Lixo, rendimento e ausência de calçada variam menos de 2% em magnitude. Ausência de pavimentação (`r fmt(mud["semPavimentacao"], 1)`%) e moradores por domicílio (`r fmt(mud["densidade"], 1)`%) são um pouco mais sensíveis, mas mantêm o sinal.
+
+# Avaliação preditiva do modelo final
+
+## Ilhabela e São Sebastião
+
+```{r casos}
+casos <- dados[dados$NM_MUN %in% municipios_sens, ]
+
+data.frame(
+  Municipio = casos$NM_MUN,
+  DPP = casos$DPP,
+  Observado_pct = 100 * casos$EsgotoProp,
+  BN_pct = 100 * predict(modelo_bn, newdata = casos, type = "response") / casos$DPP,
+  BB_pct = 100 * predict(modelo_bb, newdata = casos, type = "response"),
+  BB_quad_pct = 100 * predict(modelo_bb_quad, newdata = casos, type = "response")
+) |> kable(digits = 2, row.names = FALSE)
+```
+
+## Observado x ajustado (na amostra)
+
+```{r obs-ajust, fig.width = 11, fig.height = 5.5}
+obs <- 100 * dados$EsgotoProp
+pred_bb <- 100 * as.numeric(predict(modelo_bb, type = "response"))
+pred_quad <- 100 * as.numeric(predict(modelo_bb_quad, type = "response"))
+limite <- ceiling(max(c(obs, pred_bb, pred_quad)) / 5) * 5
+destaque <- which(dados$NM_MUN %in% municipios_sens)
+
+op <- par(mfrow = c(1, 2), mar = c(5, 5, 3, 1))
+for (painel in list(list(pred_bb, "(a) Beta-Binomial aditiva"),
+                    list(pred_quad, "(b) Beta-Binomial quadrática"))) {
+  plot(obs, painel[[1]], xlim = c(0, limite), ylim = c(0, limite), asp = 1, pch = 16,
+       col = adjustcolor("steelblue4", alpha.f = 0.4),
+       xlab = "Proporção observada (%)", ylab = "Proporção ajustada (%)", main = painel[[2]])
+  abline(0, 1, col = "red3", lty = 2, lwd = 2)
+  points(obs[destaque], painel[[1]][destaque], pch = 21, bg = "orange", cex = 1.5)
+}
+par(op)
+```
+
+## Calibração fora da amostra
+
+```{r calibracao, fig.width = 7, fig.height = 6}
+prev_oof_quad <- oof[["BB quadrática"]]
+
+quebras <- unique(quantile(prev_oof_quad, probs = seq(0, 1, by = 0.2)))
+grupo_cal <- cut(prev_oof_quad, breaks = quebras, include.lowest = TRUE, labels = FALSE)
+
+tabela_calibracao <- aggregate(
+  cbind(Observado = 100 * dados$EsgotoProp, Previsto = 100 * prev_oof_quad),
+  by = list(Grupo = grupo_cal), FUN = mean
+)
+tabela_calibracao$N <- as.integer(table(grupo_cal))
+tabela_calibracao$Diferenca_pp <- tabela_calibracao$Observado - tabela_calibracao$Previsto
+
+kable(tabela_calibracao, digits = 3, row.names = FALSE)
+
+limite <- max(tabela_calibracao[, c("Observado", "Previsto")]) * 1.15
+plot(tabela_calibracao$Previsto, tabela_calibracao$Observado,
+     xlim = c(0, limite), ylim = c(0, limite), asp = 1, pch = 19, cex = 1.6, col = "steelblue4",
+     xlab = "Proporção média prevista (%)", ylab = "Proporção média observada (%)",
+     main = "Calibração fora da amostra: BB quadrática")
+abline(0, 1, col = "red3", lty = 2, lwd = 2)
+text(tabela_calibracao$Previsto, tabela_calibracao$Observado,
+     labels = tabela_calibracao$Grupo, pos = 3, col = "steelblue4")
+```
+
+A concordância média por quintil não implica precisão individual elevada, pois discrepâncias entre municípios podem se compensar nas médias.
+
+## Maiores erros de previsão
+
+```{r maiores-erros}
+tabela_erros <- data.frame(
+  Municipio = dados$NM_MUN,
+  DPP = dados$DPP,
+  Observado_pct = 100 * dados$EsgotoProp,
+  Previsto_pct = 100 * prev_oof_quad
+)
+tabela_erros$Erro_pp <- tabela_erros$Observado_pct - tabela_erros$Previsto_pct
+tabela_erros <- tabela_erros[order(-abs(tabela_erros$Erro_pp)), ]
+
+kable(head(tabela_erros, 10), digits = 2, row.names = FALSE)
+```
+
+```{r erros-texto, include = FALSE}
+superest <- head(tabela_erros, 10)
+superest <- superest[superest$Erro_pp < 0, ]
+cov_super <- dados[match(superest$Municipio, dados$NM_MUN), c("semPavimentacao", "semCalcada")]
+```
+
+Entre os dez maiores erros, `r nrow(superest)` são superestimações (`r paste(superest$Municipio, collapse = ", ")`). Esses municípios têm proporções elevadas de domicílios sem calçada (de `r fmt(100 * min(cov_super$semCalcada), 1)`% a `r fmt(100 * max(cov_super$semCalcada), 1)`%, contra mediana de `r fmt(100 * median(dados$semCalcada), 1)`% na amostra). A nova variável melhora o ajuste global, mas pode levar a previsões altas em municípios onde a ausência de calçada não se traduz em esgotamento inadequado.
+
+```{r obs-prev-oof, fig.width = 8, fig.height = 7}
+observado <- 100 * dados$EsgotoProp
+previsto <- 100 * prev_oof_quad
+top10 <- order(abs(observado - previsto), decreasing = TRUE)[1:10]
+limite <- ceiling(max(c(observado, previsto)) / 5) * 5
+
+plot(observado, previsto, xlim = c(0, limite), ylim = c(0, limite), asp = 1, pch = 16,
+     col = adjustcolor("steelblue4", alpha.f = 0.4),
+     xlab = "Proporção observada (%)", ylab = "Proporção prevista fora da amostra (%)",
+     main = "Previsões da validação cruzada: BB quadrática")
+abline(0, 1, col = "red3", lty = 2, lwd = 2)
+points(observado[top10], previsto[top10], pch = 21, bg = "darkorange2", col = "black", cex = 1.4)
+legend("topleft",
+       legend = c("Demais municípios", "10 maiores erros absolutos", "Concordância perfeita"),
+       col = c("steelblue4", "black", "red3"), pch = c(16, 21, NA), lty = c(NA, NA, 2),
+       lwd = c(NA, NA, 2), pt.bg = c(NA, "darkorange2", NA), bty = "n")
+```
+
+# Mapeamento
+
+Os mapas usam a malha municipal do `geobr`, baixada da internet na primeira execução. Se o download falhar, a seção é pulada sem interromper o documento.
+
+```{r mapa-dados}
+dados_mapa <- dados %>%
+  mutate(
+    CD_MUN = as.numeric(CD_MUN),
+    obs_pct = 100 * EsgotoProp,
+    prev_pct_oof = 100 * prev_oof_quad,
+    erro_pp = obs_pct - prev_pct_oof
+  )
+
+mapa_sp <- tryCatch(
+  geobr::read_municipality(code_muni = "SP", year = 2020, simplified = TRUE, showProgress = FALSE),
+  error = function(e) NULL
+)
+
+tem_mapa <- !is.null(mapa_sp)
+
+if (tem_mapa) {
+  mapa_sp <- mapa_sp %>%
+    mutate(code_muni = as.numeric(code_muni)) %>%
+    left_join(dados_mapa, by = c("code_muni" = "CD_MUN"))
+
+  limite_comum <- ceiling(max(c(mapa_sp$obs_pct, mapa_sp$prev_pct_oof), na.rm = TRUE) / 5) * 5
+} else {
+  message("Malha do geobr indisponível: mapas não gerados.")
+}
+```
+
+```{r mapas, eval = tem_mapa, fig.width = 12, fig.height = 5.5}
+tema_mapa <- theme_void() +
+  theme(
+    plot.title = element_text(face = "bold", hjust = 0.5),
+    plot.subtitle = element_text(hjust = 0.5),
+    legend.position = "right"
+  )
+
+escala_prop <- function(nome) {
+  scale_fill_viridis_c(
+    option = "C", limits = c(0, limite_comum), breaks = seq(0, limite_comum, by = 10),
+    name = nome, labels = label_number(accuracy = 0.1), na.value = "grey80"
+  )
+}
+
+mapa_obs <- ggplot(mapa_sp) +
+  geom_sf(aes(fill = obs_pct), color = NA) +
+  escala_prop("Observado (%)") +
+  labs(title = "Proporção observada", subtitle = "Municípios urbanos de SP") +
+  tema_mapa
+
+mapa_prev <- ggplot(mapa_sp) +
+  geom_sf(aes(fill = prev_pct_oof), color = NA) +
+  escala_prop("Previsto (%)") +
+  labs(title = "Proporção prevista", subtitle = "BB quadrática (validação cruzada)") +
+  tema_mapa
+
+mapa_obs + mapa_prev
+```
+
+```{r mapa-erro, eval = tem_mapa, fig.width = 7, fig.height = 6}
+lim_erro <- max(abs(mapa_sp$erro_pp), na.rm = TRUE)
+
+ggplot(mapa_sp) +
+  geom_sf(aes(fill = erro_pp), color = NA) +
+  scale_fill_gradient2(
+    low = "#2166AC", mid = "white", high = "#B2182B", midpoint = 0,
+    limits = c(-lim_erro, lim_erro), name = "Erro (p.p.)",
+    labels = label_number(accuracy = 0.1), na.value = "grey80"
+  ) +
+  labs(title = "Erro de previsão (observado menos previsto)",
+       subtitle = "BB quadrática (validação cruzada)") +
+  tema_mapa
+```
+
+# Resumo dos modelos
+
+```{r resumo-final}
+modelos_ajustados <- list(
+  "Poisson" = modelo_pois,
+  "Binomial" = modelo_bin,
+  "Binomial Negativa" = modelo_bn,
+  "Beta-Binomial" = modelo_bb,
+  "BB quadrática" = modelo_bb_quad,
+  "BB quadrática (3 cov.)" = modelo_bb_quad_anterior
+)
+
+tabela_modelos <- data.frame(
+  Modelo = names(modelos_ajustados),
+  AIC = sapply(modelos_ajustados, AIC),
+  BIC = sapply(modelos_ajustados, BIC)
+) |>
+  left_join(resumo_cv, by = "Modelo")
+
+kable(tabela_modelos, digits = 2, row.names = FALSE,
+      format.args = list(decimal.mark = ",", big.mark = "."))
+```
+
+- **Poisson e Binomial:** superdispersão muito elevada, estruturas de variância inadequadas.
+- **Quasi-Poisson:** corrige os erros-padrão, mas mantém as previsões do Poisson.
+- **Binomial Negativa:** acomoda a superdispersão, mas pode prever contagens acima do total de domicílios.
+- **Beta-Binomial aditiva:** respeita o limite natural da resposta e acomoda a variabilidade extra.
+- **Beta-Binomial quadrática (6 covariáveis):** AIC praticamente igual ao da Binomial Negativa (`r fmt(AIC(modelo_bb_quad))` contra `r fmt(AIC(modelo_bn))`), menor AIC entre os modelos que respeitam o limite da resposta e menores erros na validação cruzada. A inclusão de pavimentação, calçada e densidade melhora o ajuste e a previsão em relação ao modelo do relatório anterior, com destaque para a ausência de calçada.
+
+Ressalvas: o teste dos quantis condicionais do DHARMa passou a ser significativo com as seis covariáveis, a curvatura da água continua sensível a Ilhabela e São Sebastião, e os coeficientes de `semPavimentacao` e `semCalcada` devem ser lidos em conjunto, dada a correlação entre elas.
+
+```{r session-info}
+sessionInfo()
+```
